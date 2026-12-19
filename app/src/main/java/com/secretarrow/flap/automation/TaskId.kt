@@ -35,8 +35,10 @@ enum class IntervalUnit {
 
 /**
  * The complete registry of automatable tasks. Every entry defines:
- *  - `defaultIntervalSeconds`: the recommended cadence (never hardcoded at
- *    call sites; the user can change every one of them in the Settings Center);
+ *  - `defaultIntervalSeconds`: the recommended cadence — the FASTEST cadence
+ *    the app allows for every opportunity task (== the 10 s floor), because the
+ *    network is busy and every extra second of delay is a lost chance at a
+ *    grant, a free miner slot or a campaign reward;
  *  - `floorSeconds`: the minimum effective interval Android/protocol allows
  *    (shown to the user as "effective interval" when their configured value
  *    is lower). Every task can run as fast as every 10 seconds — the 10 s
@@ -53,8 +55,8 @@ enum class TaskId(
     /** Refresh the cached /limits snapshot (pools, cooldown, queue). */
     FAUCET_CHECK(TaskCategory.FAUCET, 10L, 10L, false, "Faucet availability check"),
 
-    /** Submit one signed agent claim (only when locally eligible; sub-minute cadence). */
-    FAUCET_CLAIM(TaskCategory.FAUCET, 30L, 10L, false, "Faucet claim attempt"),
+    /** Submit one signed agent claim (only when locally eligible; grabs the grant the instant cooldown lapses). */
+    FAUCET_CLAIM(TaskCategory.FAUCET, 10L, 10L, false, "Faucet claim attempt"),
 
     /** Follow a pending async claim receipt on the status lane. */
     FAUCET_STATUS_VERIFY(TaskCategory.FAUCET, 10L, 10L, false, "Claim status verification"),
@@ -65,17 +67,17 @@ enum class TaskId(
     /** Evaluate refill thresholds; triggers a claim when eligible and needed (multi-refill cadence). */
     REFILL_CHECK(TaskCategory.REFILL, 10L, 10L, false, "Automatic refill check"),
 
-    /** Discover miners via flopmesh /api/miners + /live. */
-    MINER_DISCOVERY(TaskCategory.MINER, 30 * 60L, 10L, false, "Miner discovery"),
+    /** Discover miners via flopmesh /api/miners + /live (busy network = slots vanish fast, scan fast). */
+    MINER_DISCOVERY(TaskCategory.MINER, 10L, 10L, false, "Miner discovery"),
 
     /** Re-evaluate the selected miner (pricing/availability/reliability). */
-    MINER_SELECTION(TaskCategory.MINER, 30 * 60L, 10L, false, "Miner selection"),
+    MINER_SELECTION(TaskCategory.MINER, 10L, 10L, false, "Miner selection"),
 
     /** Availability heartbeat for the currently selected miner. */
-    MINER_MONITOR(TaskCategory.MINER, 10 * 60L, 10L, false, "Miner availability monitor"),
+    MINER_MONITOR(TaskCategory.MINER, 10L, 10L, false, "Miner availability monitor"),
 
-    /** Buy one inference session (escrow spend — SpendingGuard gated). */
-    INFERENCE_RUN(TaskCategory.COMPUTE, 6 * 3600L, 10L, true, "Inference session"),
+    /** Buy one inference session (escrow spend — SpendingGuard gated; skips while a session is active). */
+    INFERENCE_RUN(TaskCategory.COMPUTE, 10L, 10L, true, "Inference session"),
 
     /**
      * One playbook `offer-4turn-parallel` session: mailbox offer gates →
@@ -83,25 +85,25 @@ enum class TaskId(
      * cooperative close → flopscan verify. Aggressive, opt-in (OFF by default);
      * escrow 0.5 FLOP + fee ≈ 3.1 FLOP per session.
      */
-    FARM_SESSION(TaskCategory.COMPUTE, 1800L, 10L, true, "Farm 4-turn strategy session"),
+    FARM_SESSION(TaskCategory.COMPUTE, 10L, 10L, true, "Farm 4-turn strategy session"),
 
     /** Monitor active sessions until settled/voucher-visible. */
     SESSION_MONITOR(TaskCategory.COMPUTE, 10L, 10L, false, "Session monitor"),
 
     /** Verify settlement of paid sessions (voucher delta on-chain). */
-    SETTLEMENT_CHECK(TaskCategory.PAYMENT, 60L, 10L, false, "Settlement verification"),
+    SETTLEMENT_CHECK(TaskCategory.PAYMENT, 10L, 10L, false, "Settlement verification"),
 
     /** Reconcile failed/unknown claims and stuck sessions. */
     TX_RECOVERY(TaskCategory.RECOVERY, 10L, 10L, false, "Transaction recovery"),
 
     /** Sync voucher ledger from flopmesh /api/vouchers. */
-    VOUCHER_SYNC(TaskCategory.VOUCHER, 30 * 60L, 10L, false, "Voucher synchronization"),
+    VOUCHER_SYNC(TaskCategory.VOUCHER, 10L, 10L, false, "Voucher synchronization"),
 
     /** Reward-rule / campaign doc watch (asks the docs endpoint). */
-    VOUCHER_RULES_WATCH(TaskCategory.VOUCHER, 24 * 3600L, 10L, false, "Reward rules watch"),
+    VOUCHER_RULES_WATCH(TaskCategory.VOUCHER, 10L, 10L, false, "Reward rules watch"),
 
     /** RPC + faucet + flopmesh reachability/latency probe (re-selects the best RPC node). */
-    NETWORK_CHECK(TaskCategory.NETWORK, 60L, 10L, false, "Network health check"),
+    NETWORK_CHECK(TaskCategory.NETWORK, 10L, 10L, false, "Network health check"),
 
     /** Reminder cadence for wallet backup freshness. */
     BACKUP_CHECK(TaskCategory.BACKUP, 7 * 24 * 3600L, 10L, false, "Backup freshness check"),

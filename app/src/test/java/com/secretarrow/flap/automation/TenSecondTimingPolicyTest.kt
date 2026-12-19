@@ -5,10 +5,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Timing policy (10-second world):
+ * Timing policy (fastest-by-default world):
  *  - every task can run as fast as every 10 s (floor == 10 everywhere);
- *  - faucet claim attempts default to a sub-minute cadence (30 s);
- *  - the multi-refill check defaults to 10 s;
+ *  - every network-facing opportunity task DEFAULTS to that 10 s floor — the
+ *    network is busy, so the app scans for grants, miner slots, settlements
+ *    and campaign changes at the fastest cadence it allows;
+ *  - reminder-type watches (backup freshness, SDK updates) keep their
+ *    weekly cadence — they are local reminders, not opportunity scans;
  *  - retry delays default to 10 s.
  */
 class TenSecondTimingPolicyTest {
@@ -20,20 +23,28 @@ class TenSecondTimingPolicyTest {
     }
 
     @Test
-    fun `faucet claim attempts default to a sub-minute cadence`() {
-        assertTrue(
-            "FAUCET_CLAIM default must be under one minute, was ${TaskId.FAUCET_CLAIM.defaultIntervalSeconds}",
-            TaskId.FAUCET_CLAIM.defaultIntervalSeconds < 60L,
-        )
-        assertEquals(30L, TaskId.FAUCET_CLAIM.defaultIntervalSeconds)
+    fun `faucet claim attempts default to every 10 seconds`() {
+        assertEquals(10L, TaskId.FAUCET_CLAIM.defaultIntervalSeconds)
     }
 
     @Test
-    fun `multi-refill check defaults to 10 seconds`() {
-        assertEquals(10L, TaskId.REFILL_CHECK.defaultIntervalSeconds)
-        assertEquals(10L, TaskId.FAUCET_CHECK.defaultIntervalSeconds)
-        assertEquals(10L, TaskId.FAUCET_STATUS_VERIFY.defaultIntervalSeconds)
-        assertEquals(10L, TaskId.BALANCE_CHECK.defaultIntervalSeconds)
+    fun `every opportunity task defaults to its 10 second floor`() {
+        val reminders = setOf(TaskId.BACKUP_CHECK, TaskId.SDK_WATCH)
+        TaskId.entries
+            .filter { it !in reminders }
+            .forEach { task ->
+                assertEquals(
+                    "default of $task must be the 10 s floor (fastest cadence), was ${task.defaultIntervalSeconds}",
+                    task.floorSeconds,
+                    task.defaultIntervalSeconds,
+                )
+            }
+    }
+
+    @Test
+    fun `reminder watches keep their weekly cadence`() {
+        assertEquals(7 * 24 * 3600L, TaskId.BACKUP_CHECK.defaultIntervalSeconds)
+        assertEquals(7 * 24 * 3600L, TaskId.SDK_WATCH.defaultIntervalSeconds)
     }
 
     @Test

@@ -406,8 +406,8 @@ class SessionRunner
             /** Allowance wait cap: 30 min (playbook: need ≈ 521 blocks ≈ 9 min + lag). */
             const val ALLOWANCE_TIMEOUT_MS = 30 * 60 * 1000L
 
-            /** Head poll cadence during the allowance wait. */
-            const val POLL_INTERVAL_MS = 20_000L
+            /** Chain-head poll during the allowance wait — 10 s (the app-wide fastest cadence). */
+            const val POLL_INTERVAL_MS = 10_000L
 
             /** Wei-scale voucher movement that counts as a real ledger delta. */
             const val MIN_DELTA_FLOP = 0.000001
