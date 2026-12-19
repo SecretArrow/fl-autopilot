@@ -10,6 +10,7 @@ import com.secretarrow.flap.core.data.db.BackupRegistryEntity
 import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.core.util.BackupExporter
 import com.secretarrow.flap.di.IoDispatcher
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -124,7 +125,7 @@ class BackupManager
                 // A backup only counts as verified when it actually opens
                 // again: decrypt round-trip + BIP39 + address re-derivation.
                 val verified =
-                    verifyBody(body, passphrase, expectedAddress = account.address).getOrDefault(false)
+                    runCatching { verifyBody(body, passphrase, expectedAddress = account.address) }.getOrDefault(false)
                 backupRegistryDao.insert(
                     BackupRegistryEntity(
                         createdAtEpochMs = createdAt,

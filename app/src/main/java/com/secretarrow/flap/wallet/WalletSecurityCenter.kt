@@ -4,6 +4,7 @@ import android.content.Context
 import com.secretarrow.flap.core.data.db.AutomationStateDao
 import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.di.IoDispatcher
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher

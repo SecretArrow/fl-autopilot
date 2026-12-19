@@ -10,6 +10,7 @@ import com.secretarrow.flap.core.data.db.WalletDao
 import com.secretarrow.flap.core.data.model.ClaimEligibility
 import com.secretarrow.flap.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flap.core.data.model.ClaimRecord
+import com.secretarrow.flap.core.data.model.FaucetChainInfo
 import com.secretarrow.flap.core.data.model.FaucetClaimState
 import com.secretarrow.flap.core.data.model.FaucetClaimV2Result
 import com.secretarrow.flap.core.data.model.FaucetPoolSnapshot
@@ -264,6 +265,64 @@ class FaucetRepositoryImpl
                         }
                     }
                     resolved
+                }
+            }
+
+        /**
+         * Read-only /chain identity probe: the same endpoint binding [claim]
+         * verifies (network == testnet AND genesis == D10 genesis) before
+         * anything is signed. Engines call this to fail fast with a terminal
+         * outcome when the faucet endpoint is not the D10 testnet (stale
+         * endpoint config, DNS hijack, wrong deployment).
+         */
+        override suspend fun faucetChainInfo(): FaucetChainInfo = bridge.faucetChainInfo()
+
+        /**
+         * Single-record variant of [reconcile] for the FAUCET_STATUS_VERIFY
+         * engine: settles ONE ambiguous claim on the read-only status lane when
+         * it holds an asynchronous receipt, else by repeating the SAME address +
+         * nonce + signature — never a fresh nonce. A still-`Unknown` answer is
+         * returned unreconciled (the next pass retries); a `Granted` outcome is
+         * folded into the wallet claim state exactly like [reconcile] does
+         * (without counting the attempt twice). Serialized under [claimMutex]
+         * so it can never interleave with a claim pipeline or a full reconcile.
+         */
+        override suspend fun reconcileClaim(record: ClaimRecord): ClaimRecord =
+            withContext(Dispatchers.IO) {
+                claimMutex.withLock {
+                    val row = claimDao.get(record.id)
+                    if (row == null || row.reconciled) {
+                        return@withLock (row ?: claimDao.allUnreconciled().firstOrNull { it.id == record.id })?.toRecord() ?: record
+                    }
+                    // Same never-fresh-nonce rule as reconcile(): receipt lane
+                    // when the async claim holds a receipt, else re-POST the
+                    // identical signed request.
+                    val result =
+                        row.receipt?.let { bridge.faucetClaimStatus(it) }
+                            ?: bridge.faucetClaimSigned(row.address, row.nonce, row.signatureHex, asyncClaims = true)
+                    val settled = result.kind != ClaimOutcomeKind.Unknown
+                    val updated =
+                        row.copy(
+                            outcomeKind = result.kind.name,
+                            amountFlop = result.amountFlop,
+                            txHash = result.txHash,
+                            transferStatus = result.transferStatus,
+                            reason = result.reason,
+                            action = result.action,
+                            message = result.message,
+                            retryAfterSeconds = result.retryAfterSeconds,
+                            nextEligibleAtEpochMs = result.nextEligibleAtEpochMs,
+                            nextFreeAtEpochMs = result.nextFreeAtEpochMs,
+                            rewardGuidance = result.rewardGuidance,
+                            inferenceSpendUrl = result.inferenceSpendUrl,
+                            receipt = result.receipt ?: row.receipt,
+                            reconciled = settled,
+                        )
+                    claimDao.update(updated)
+                    if (settled && result.kind == ClaimOutcomeKind.Granted) {
+                        applyOutcomeToWallet(row.toRecord(), result, countAttempt = false)
+                    }
+                    updated.toRecord()
                 }
             }
 

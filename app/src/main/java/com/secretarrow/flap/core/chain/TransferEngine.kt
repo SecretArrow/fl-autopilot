@@ -127,7 +127,7 @@ object TransferEngine {
         require(signerPub.size == 32) { "signer pubkey != 32 bytes" }
         require(sig.size == 64) { "sr25519 signature != 64 bytes" }
         val modeByte = if (checkMetadataHashRequired(specVersion)) byteArrayOf(0x00) else ByteArray(0)
-        return byteArrayOf(0x84) +
+        return byteArrayOf(0x84.toByte()) +
             byteArrayOf(0x00) + signerPub +
             byteArrayOf(0x01) + sig +
             byteArrayOf(0x00) + nonceCompact + tipCompact + modeByte +

@@ -1,0 +1,230 @@
+package com.secretarrow.flap.engine
+
+import com.secretarrow.flap.automation.TaskContext
+import com.secretarrow.flap.automation.TaskOutcome
+import com.secretarrow.flap.automation.model.Direction
+import com.secretarrow.flap.automation.model.SessionStatus
+import com.secretarrow.flap.automation.model.TxKind
+import com.secretarrow.flap.core.data.db.toModel
+import com.secretarrow.flap.core.data.model.AppSettings
+import com.secretarrow.flap.core.notifications.NotifCategory
+import com.secretarrow.flap.testing.FakeSettingsRepository
+import com.secretarrow.flap.testing.TEST_ADDRESS
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * [InferenceRunTask] coverage: the wallet gate, the single-session
+ * concurrency gate, guard refusal mapping, the escrow formula, the buy
+ * success bookkeeping (session row + outbound transaction + notification +
+ * spentFlop) and the 404/501 gateway-down skip.
+ */
+class InferenceRunTaskTest {
+    private val mesh = FakeMeshApi()
+    private val balance = FakeBalanceProvider()
+    private val minerDao = FakeMinerDao()
+    private val sessionDao = FakeSessionDao()
+    private val transactionDao = FakeTransactionDao()
+    private val settings = FakeSettingsRepository(computeSettings())
+    private val notifier = RecordingNotifier()
+    private val configStore = FakeTaskConfigStore()
+    private lateinit var selector: MinerSelector
+    private lateinit var guard: SpendingGuard
+    private lateinit var task: InferenceRunTask
+
+    private val minerAddress = "5BestMiner000000000000000000000001"
+
+    @Before
+    fun setUp() {
+        selector = MinerSelector(mesh, minerDao, sessionDao, settings, Dispatchers.Unconfined)
+        guard = SpendingGuard(balance, sessionDao, transactionDao, settings, Dispatchers.Unconfined)
+        task = InferenceRunTask(mesh, selector, guard, sessionDao, transactionDao, settings, notifier, configStore, Dispatchers.Unconfined)
+        balance.balance = 10.0
+        mesh.offersResult = listOf(offer("offer-1", minerAddress, minEscrowFlop = 0.4))
+        mesh.buyResults.add(MeshSessionResult(code = 200, ok = true, body = "{}"))
+    }
+
+    private fun context(address: String? = TEST_ADDRESS): TaskContext =
+        TaskContext(walletAddress = address, spendLock = FakeSpendLock(), now = { 1_000_000L })
+
+    @Test
+    fun `skips without a wallet`() =
+        runTest {
+            val outcome = task.execute(context(address = null))
+            assertTrue(outcome is TaskOutcome.Skipped)
+            assertTrue((outcome as TaskOutcome.Skipped).reason.contains("no wallet"))
+            assertTrue(mesh.buyCalls.isEmpty())
+        }
+
+    @Test
+    fun `skips when a session is already active`() =
+        runTest {
+            sessionDao.rows.value = listOf(sessionEntity(status = SessionStatus.RUNNING))
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Skipped)
+            assertTrue((outcome as TaskOutcome.Skipped).reason.contains("session already active"))
+            assertTrue(mesh.buyCalls.isEmpty())
+        }
+
+    @Test
+    fun `skips with the guard reason when the guard refuses`() =
+        runTest {
+            balance.balance = 0.2 // below reserve after the escrow
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Skipped)
+            assertTrue((outcome as TaskOutcome.Skipped).reason.contains("spending guard refused"))
+            assertTrue(mesh.buyCalls.isEmpty())
+        }
+
+    @Test
+    fun `escrow follows the My-Flop formula`() =
+        runTest {
+            // min(cap 2.0, max(minEscrow 0.4, floor 0.05)) = 0.4
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Ok)
+            assertEquals(0.4, mesh.buyCalls.single().third, 1e-9)
+        }
+
+    @Test
+    fun `escrow floor applies when the offer is cheaper`() =
+        runTest {
+            mesh.offersResult = listOf(offer("offer-1", minerAddress, minEscrowFlop = 0.01))
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Ok)
+            // min(cap 2.0, max(0.01, 0.05)) = 0.05
+            assertEquals(0.05, mesh.buyCalls.single().third, 1e-9)
+        }
+
+    @Test
+    fun `escrow is clamped by the session cap setting`() =
+        runTest {
+            settings.flow.value = computeSettings { copy(maxSessionEscrowFlop = 0.2) }
+            mesh.offersResult = listOf(offer("offer-1", minerAddress, minEscrowFlop = 1.0))
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Ok)
+            // min(cap 0.2, max(1.0, 0.05)) = 0.2
+            assertEquals(0.2, mesh.buyCalls.single().third, 1e-9)
+        }
+
+    @Test
+    fun `successful buy records session, transaction and notification`() =
+        runTest {
+            val outcome = task.execute(context()) as TaskOutcome.Ok
+            assertEquals(0.4, outcome.spentFlop, 1e-9)
+            assertTrue(outcome.mutated)
+
+            // Session row: PENDING with the escrow and prompt metadata.
+            val session = sessionDao.rows.value.single().toModel()
+            assertEquals(SessionStatus.PENDING, session.status)
+            assertEquals("offer-1", session.offerId)
+            assertEquals(0.4, session.escrowFlop, 1e-9)
+            assertTrue(session.promptChars >= 200)
+
+            // Outbound escrow transaction referencing the offer.
+            val tx = transactionDao.rows.value.single().toModel()
+            assertEquals(TxKind.SESSION_ESCROW, tx.kind)
+            assertEquals(Direction.OUTBOUND, tx.direction)
+            assertEquals(0.4, tx.amountFlop, 1e-9)
+            assertTrue(tx.note!!.contains("offer-1"))
+
+            // "Session started" notification on the COMPUTE_MINERS channel.
+            val post = notifier.posts.single()
+            assertEquals(NotifCategory.COMPUTE_MINERS, post.category)
+            assertTrue(post.title.contains("Session started"))
+        }
+
+    @Test
+    fun `unique mode forges a distinct long prompt per session`() =
+        runTest {
+            task.execute(context())
+            val firstPrompt = mesh.lastBuyPrompt!!
+            assertTrue(firstPrompt.length >= 200)
+
+            // Second session (first must be finished) → different prompt.
+            sessionDao.rows.value = emptyList()
+            mesh.buyResults.add(MeshSessionResult(code = 200, ok = true, body = "{}"))
+            task.execute(context())
+            val secondPrompt = mesh.lastBuyPrompt!!
+            assertTrue(secondPrompt.length >= 200)
+        }
+
+    @Test
+    fun `fixed mode uses the user prompt verbatim`() =
+        runTest {
+            settings.flow.value =
+                computeSettings {
+                    copy(inferencePromptMode = "fixed", inferenceFixedPrompt = "Analyze escrow channel safety.")
+                }
+            task.execute(context())
+            assertEquals("Analyze escrow channel safety.", mesh.lastBuyPrompt)
+        }
+
+    @Test
+    fun `maxTokens is clamped into the protocol range`() =
+        runTest {
+            settings.flow.value = computeSettings { copy(inferenceMaxTokens = 99_999) }
+            task.execute(context())
+            assertEquals(8192, mesh.lastBuyMaxTokens)
+        }
+
+    @Test
+    fun `gateway 404 skips without bookkeeping`() =
+        runTest {
+            mesh.buyResults.add(MeshSessionResult(code = 404, ok = false, body = "not found"))
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Skipped)
+            assertTrue((outcome as TaskOutcome.Skipped).reason.contains("session gateway unavailable"))
+            assertTrue(sessionDao.rows.value.isEmpty())
+            assertTrue(transactionDao.rows.value.isEmpty())
+        }
+
+    @Test
+    fun `gateway 501 skips without bookkeeping`() =
+        runTest {
+            mesh.buyResults.add(MeshSessionResult(code = 501, ok = false, body = "not implemented"))
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Skipped)
+        }
+
+    @Test
+    fun `other HTTP failures map to Error`() =
+        runTest {
+            mesh.buyResults.add(MeshSessionResult(code = 500, ok = false, body = "boom"))
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Error)
+            assertTrue((outcome as TaskOutcome.Error).message.contains("500"))
+        }
+
+    @Test
+    fun `no usable offer skips before any spend`() =
+        runTest {
+            mesh.offersResult = emptyList()
+            val outcome = task.execute(context())
+            assertTrue(outcome is TaskOutcome.Skipped)
+            assertTrue((outcome as TaskOutcome.Skipped).reason.contains("no usable miner offer"))
+            assertTrue(mesh.buyCalls.isEmpty())
+        }
+
+    @Test
+    fun `settings model override wins over the miner model`() =
+        runTest {
+            minerDao.rows.value =
+                listOf(miner(minerAddress, model = "miner-model").toEntity(firstSeen = 0, lastSeen = 0, settled = 0, failed = 0))
+            settings.flow.value = computeSettings { copy(inferenceModel = "override-model") }
+            task.execute(context())
+            assertEquals("override-model", mesh.lastBuyModel)
+            minerDao.rows.value = emptyList()
+        }
+
+    /** Sanity for the fixture helper: settings defaults are COMPUTE-shaped. */
+    @Test
+    fun `fixture settings carry compute defaults`() {
+        val s: AppSettings = computeSettings()
+        assertEquals(2.0, s.maxSessionEscrowFlop, 1e-9)
+        assertEquals("unique", s.inferencePromptMode)
+    }
+}

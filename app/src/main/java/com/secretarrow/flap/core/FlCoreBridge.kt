@@ -1,5 +1,6 @@
 package com.secretarrow.flap.core
 
+import com.secretarrow.flap.core.chain.FaucetClientV2
 import com.secretarrow.flap.core.chain.FlopMeshClient
 import com.secretarrow.flap.core.chain.SubstrateRpc
 import com.secretarrow.flap.core.data.model.AccountBalance

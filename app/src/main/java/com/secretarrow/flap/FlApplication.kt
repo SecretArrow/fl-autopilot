@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.secretarrow.flap.core.notifications.Notifier
-import com.secretarrow.flap.work.SyncScheduler
+import com.secretarrow.flap.work.WorkScheduler
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 
@@ -29,9 +29,8 @@ class FlApplication :
         super.onCreate()
         // Channels must exist before any worker posts a notification.
         notifier.ensureChannels()
-        // On-demand WorkManager init: getInstance(this) initializes WorkManager
-        // with the Hilt worker factory above. All jobs are unique periodic work,
-        // so re-scheduling on every start is idempotent.
-        SyncScheduler.scheduleAll(this)
+        // Persistent 15-minute backstop: keeps the schedule alive when the
+        // foreground service is killed and restarts it after process death.
+        WorkScheduler.scheduleBackstop(this)
     }
 }

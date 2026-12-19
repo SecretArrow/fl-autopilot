@@ -6,7 +6,7 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.preferencesDataStoreFile
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.secretarrow.flap.core.FlCoreBridge
 import com.secretarrow.flap.core.KotlinFlCore

@@ -57,7 +57,7 @@ class TaskConfigStoreImpl
                     prefs[key]
                         ?.let { raw -> runCatching { json.decodeFromString<TaskConfig>(raw) }.getOrNull() }
                         ?.takeIf { it.taskId == taskId }
-                        ?: taskId.recommendedConfigFor()
+                        ?: AutomationDefaults.config(taskId)
                 prefs[key] = json.encodeToString(transform(current).copy(taskId = taskId))
             }
         }
@@ -89,7 +89,10 @@ class TaskConfigStoreImpl
 
         override suspend fun exportConfigJson(): String {
             val current = configsOnce()
-            return json.encodeToString(ExportEnvelope(current))
+            val tasks = TaskId.entries.associate { task ->
+                task.name to (current[task] ?: AutomationDefaults.config(task))
+            }
+            return json.encodeToString(ExportEnvelope(tasks = tasks))
         }
 
         override suspend fun importConfigJson(raw: String): Result<Int> =
@@ -110,11 +113,6 @@ class TaskConfigStoreImpl
         private fun configsOnce(): Map<TaskId, TaskConfig> =
             kotlinx.coroutines.runBlocking { configs.first() }
 
-        @Serializable
-        private data class ExportEnvelope(
-            val format: String = "fl-autopilot-automation-config/1",
-            val tasks: Map<String, TaskConfig>,
-        )
 
         companion object {
             private val MASTER_KEY = booleanPreferencesKey("automation_master_enabled")
@@ -122,3 +120,10 @@ class TaskConfigStoreImpl
             private fun configKey(task: TaskId): String = "task_config_${task.name}"
         }
     }
+
+/** Export format: task-name → config, versioned. */
+@Serializable
+data class ExportEnvelope(
+    val format: String = "fl-autopilot-automation-config/1",
+    val tasks: Map<String, TaskConfig>,
+)
