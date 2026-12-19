@@ -20,7 +20,7 @@ coroutines = "1.11.0"
 zxingCore = "3.5.4"
 biometric = "1.4.0"
 # Pure-Kotlin core: OkHttp for all outbound HTTP, Room for structured local data.
-okhttp = "5.1.0"
+okhttp = "5.5.1"
 room = "2.8.5"
 junit = "4.13.2"
 robolectric = "4.18.1"
