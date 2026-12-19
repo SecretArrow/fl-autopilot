@@ -7,16 +7,22 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        // Aliyun mirrors FIRST: Maven Central rate-limits CI sandboxes (429).
-        // Same artifacts, same checksums — verified against upstream POMs.
+        // Maven Central + the Plugin Portal first: these are authoritative and
+        // reliable from GitHub Actions runners.
+        mavenCentral()
+        gradlePluginPortal()
+        // Mirror fallbacks for rate-limited / geo-restricted environments
+        // (Maven Central 429s some CI egress ranges; Aliyun serves the same
+        // artifacts). Order only matters when an earlier repo is unreachable.
         maven("https://maven.aliyun.com/repository/gradle-plugin") {
             name = "AliyunPlugins"
         }
         maven("https://maven.aliyun.com/repository/public") {
             name = "Aliyun"
         }
-        mavenCentral()
-        gradlePluginPortal()
+        maven("https://repo.huaweicloud.com/repository/maven/") {
+            name = "HuaweiCloud"
+        }
     }
 }
 
@@ -24,10 +30,13 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        mavenCentral()
         maven("https://maven.aliyun.com/repository/public") {
             name = "Aliyun"
         }
-        mavenCentral()
+        maven("https://repo.huaweicloud.com/repository/maven/") {
+            name = "HuaweiCloud"
+        }
     }
 }
 
