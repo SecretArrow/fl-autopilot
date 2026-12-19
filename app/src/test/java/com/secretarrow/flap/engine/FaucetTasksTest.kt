@@ -117,52 +117,6 @@ class FakeFaucetRepository : FaucetRepository {
     }
 }
 
-/** MutableStateFlow-backed [TaskConfigStore]: states are directly assertable. */
-class FakeTaskConfigStore : TaskConfigStore {
-    val configsFlow = MutableStateFlow(Map<TaskId, TaskConfig>())
-    val statesFlow = MutableStateFlow(Map<TaskId, TaskRuntime>())
-
-    override val configs: Flow<Map<TaskId, TaskConfig>> = configsFlow
-
-    override val states: Flow<Map<TaskId, TaskRuntime>> = statesFlow
-
-    override suspend fun updateConfig(
-        taskId: TaskId,
-        transform: (TaskConfig) -> TaskConfig,
-    ) {
-        val current = configsFlow.value[taskId] ?: TaskConfig(taskId)
-        configsFlow.value = configsFlow.value + (taskId to transform(current))
-    }
-
-    override suspend fun setEnabled(
-        taskId: TaskId,
-        enabled: Boolean,
-    ) = updateConfig(taskId) { it.copy(enabled = enabled) }
-
-    override suspend fun setPaused(
-        taskId: TaskId,
-        paused: Boolean,
-    ) = updateConfig(taskId) { it.copy(paused = paused) }
-
-    override suspend fun updateState(
-        taskId: TaskId,
-        transform: (TaskRuntime) -> TaskRuntime,
-    ) {
-        val current = statesFlow.value[taskId] ?: TaskRuntime(taskId)
-        statesFlow.value = statesFlow.value + (taskId to transform(current))
-    }
-
-    override suspend fun resetToRecommended() = Unit
-
-    override val masterEnabled: Flow<Boolean> = MutableStateFlow(true)
-
-    override suspend fun setMasterEnabled(enabled: Boolean) = Unit
-
-    override suspend fun exportConfigJson(): String = "{}"
-
-    override suspend fun importConfigJson(raw: String): Result<Int> = Result.success(0)
-}
-
 /** In-memory [AutomationLogDao]. */
 class FakeAutomationLogDao : AutomationLogDao {
     val rows = mutableListOf<AutomationLogEntity>()
@@ -182,70 +136,6 @@ class FakeAutomationLogDao : AutomationLogDao {
     override suspend fun errorsSince(since: Long): Int = rows.count { it.level == "ERROR" && it.atEpochMs >= since }
 
     override suspend fun oksSince(since: Long): Int = rows.count { it.level == "OK" && it.atEpochMs >= since }
-}
-
-/** In-memory [TransactionDao]. */
-class FakeTransactionDao : TransactionDao {
-    val rows = MutableStateFlow<List<TransactionEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> =
-        rows.map { list -> list.sortedByDescending { it.submittedAtEpochMs }.take(limit) }
-
-    override suspend fun get(id: Long): TransactionEntity? = rows.value.firstOrNull { it.id == id }
-
-    override suspend fun insert(tx: TransactionEntity): Long {
-        val id = nextId++
-        rows.value = rows.value + tx.copy(id = id)
-        return id
-    }
-
-    override suspend fun upsert(tx: TransactionEntity) {
-        rows.value = rows.value.filterNot { it.id == tx.id } + tx
-    }
-
-    override suspend fun spentSince(since: Long): Double =
-        rows.value.filter { it.direction == "OUTBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
-
-    override suspend fun receivedSince(since: Long): Double =
-        rows.value.filter { it.direction == "INBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
-
-    override suspend fun unfinalizedGrants(): List<TransactionEntity> =
-        rows.value.filter { it.kind == "FAUCET_GRANT" && it.chainStatus != "Finalized" && it.finalizedAtEpochMs == null }
-}
-
-/** In-memory [SessionDao]; only what RefillCheckTask needs. */
-class FakeSessionDao : SessionDao {
-    val rows = MutableStateFlow<List<SessionEntity>>(emptyList())
-    private var nextId = 1L
-
-    override fun observeAll(): Flow<List<SessionEntity>> = rows
-
-    override suspend fun active(): List<SessionEntity> = rows.value.filter { it.status == "PENDING" || it.status == "RUNNING" }
-
-    override suspend fun get(id: Long): SessionEntity? = rows.value.firstOrNull { it.id == id }
-
-    override suspend fun insert(session: SessionEntity): Long {
-        val id = nextId++
-        rows.value = rows.value + session.copy(id = id)
-        return id
-    }
-
-    override suspend fun upsert(session: SessionEntity) {
-        rows.value = rows.value.filterNot { it.id == session.id } + session
-    }
-
-    override suspend fun countSince(since: Long): Int = rows.value.count { it.boughtAtEpochMs >= since }
-
-    override suspend fun spendSince(since: Long): Double = rows.value.filter { it.boughtAtEpochMs >= since }.sumOf { it.escrowFlop }
-
-    override suspend fun settledSpendSince(since: Long): Double =
-        rows.value.filter { it.status == "SETTLED" && it.boughtAtEpochMs >= since }.sumOf { it.escrowFlop }
-
-    override suspend fun settledFor(miner: String): Int = rows.value.count { it.minerAddress == miner && it.status == "SETTLED" }
-
-    override suspend fun failedFor(miner: String): Int =
-        rows.value.count { it.minerAddress == miner && (it.status == "FAILED" || it.status == "EXPIRED") }
 }
 
 /** In-memory [FaucetClaimDao]; only the queries the engines use. */

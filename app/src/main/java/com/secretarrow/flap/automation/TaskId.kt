@@ -76,6 +76,14 @@ enum class TaskId(
     /** Buy one inference session (escrow spend — SpendingGuard gated). */
     INFERENCE_RUN(TaskCategory.COMPUTE, 6 * 3600L, 300L, true, "Inference session"),
 
+    /**
+     * One playbook `offer-4turn-parallel` session: mailbox offer gates →
+     * capacity wait → channel open → 4 inference turns → allowance wait →
+     * cooperative close → flopscan verify. Aggressive, opt-in (OFF by default);
+     * escrow 0.5 FLOP + fee ≈ 3.1 FLOP per session.
+     */
+    FARM_SESSION(TaskCategory.COMPUTE, 1800L, 900L, true, "Farm 4-turn strategy session"),
+
     /** Monitor active sessions until settled/voucher-visible. */
     SESSION_MONITOR(TaskCategory.COMPUTE, 10 * 60L, 60L, false, "Session monitor"),
 
