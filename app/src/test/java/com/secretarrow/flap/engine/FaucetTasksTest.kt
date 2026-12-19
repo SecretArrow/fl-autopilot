@@ -136,6 +136,11 @@ class FakeAutomationLogDao : AutomationLogDao {
     override suspend fun errorsSince(since: Long): Int = rows.count { it.level == "ERROR" && it.atEpochMs >= since }
 
     override suspend fun oksSince(since: Long): Int = rows.count { it.level == "OK" && it.atEpochMs >= since }
+
+    override fun observeForTask(taskId: String, limit: Int): Flow<List<AutomationLogEntity>> =
+        MutableStateFlow(rows.toList()).map { list ->
+            list.filter { it.taskId == taskId }.sortedByDescending { it.atEpochMs }.take(limit)
+        }
 }
 
 /** In-memory [FaucetClaimDao]; only the queries the engines use. */

@@ -262,8 +262,10 @@ class FakeWalletRepository : WalletRepository {
 }
 
 /** In-memory settings repository. */
-class FakeSettingsRepository : SettingsRepository {
-    val flow = MutableStateFlow(AppSettings())
+class FakeSettingsRepository(
+    initial: AppSettings = AppSettings(),
+) : SettingsRepository {
+    val flow = MutableStateFlow(initial)
 
     override val settings: Flow<AppSettings> = flow
 

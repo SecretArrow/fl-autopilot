@@ -101,8 +101,8 @@ class SystemNotifierTest {
         faucet: NotificationCategoryPrefs = NotificationCategoryPrefs(),
     ): AppSettings {
         val base = AppSettings(notifications = NotificationPrefs(faucet = faucet))
-        settings.settingsFlow.value = base.copy(notifications = base.notifications.quiet())
-        return settings.settingsFlow.value
+        settings.flow.value = base.copy(notifications = base.notifications.quiet())
+        return settings.flow.value
     }
 
     // ------------------------------------------------------------------
@@ -227,7 +227,7 @@ class SystemNotifierTest {
             },
         )
         assertTrue(
-            NotificationTiming.isQuietHours(settings.settingsFlow.value.notifications, LocalTime.of(12, 0)),
+            NotificationTiming.isQuietHours(settings.flow.value.notifications, LocalTime.of(12, 0)),
         )
         notifier.post(
             NotifCategory.FAUCET,
@@ -243,7 +243,7 @@ class SystemNotifierTest {
     fun post_outsideQuietHoursIsNotSuppressedByTiming() = runTest {
         settingsWith(quiet = { copy(quietHoursEnabled = true, quietStartHour = 23, quietEndHour = 7) })
         assertFalse(
-            NotificationTiming.isQuietHours(settings.settingsFlow.value.notifications, LocalTime.of(12, 0)),
+            NotificationTiming.isQuietHours(settings.flow.value.notifications, LocalTime.of(12, 0)),
         )
         notifier.post(
             NotifCategory.FAUCET,

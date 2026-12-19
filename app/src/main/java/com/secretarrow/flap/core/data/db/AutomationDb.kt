@@ -379,6 +379,10 @@ interface AutomationLogDao {
 
     @Query("SELECT COUNT(*) FROM automation_log WHERE level = 'OK' AND atEpochMs >= :since")
     suspend fun oksSince(since: Long): Int
+
+    /** Per-task history (newest first) — feeds RecoveryCenter's history view. */
+    @Query("SELECT * FROM automation_log WHERE taskId = :taskId ORDER BY atEpochMs DESC LIMIT :limit")
+    fun observeForTask(taskId: String, limit: Int = 50): Flow<List<AutomationLogEntity>>
 }
 
 // ---------------------------------------------------------------------------
