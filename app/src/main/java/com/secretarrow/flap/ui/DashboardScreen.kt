@@ -1,5 +1,8 @@
 package com.secretarrow.flap.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +56,9 @@ import com.secretarrow.flap.core.designsystem.SectionHeader
 import com.secretarrow.flap.core.designsystem.StatCard
 import com.secretarrow.flap.core.util.copyToClipboard
 import com.secretarrow.flap.service.AutopilotService
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Home screen: service state, wallet summary, network, stats, activity. */
 @Composable
@@ -101,6 +107,10 @@ fun DashboardScreen(
         }
 
         item { ServiceCard(state, onStart, onPause, onResume, onStop = { showStopConfirm = true }) }
+
+        if (!state.batteryExempt) {
+            item { KeepAliveCard(onDisableOptimization = { requestBatteryExemption(context) }) }
+        }
 
         item {
             SectionHeader(title = "Wallet", subtitle = "The one permanent automation wallet")
@@ -257,6 +267,22 @@ private fun ServiceCard(
                 FlButton(text = "Resume", onClick = onResume)
             }
         }
+        if (running && state.pulse.lastTickAtEpochMs > 0) {
+            val at = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(state.pulse.lastTickAtEpochMs))
+            Text(
+                text =
+                    "Live — last scheduler pass $at • ${state.pulse.tickCount} passes" +
+                        if (state.pulse.firedCount > 0) " • ${state.pulse.firedCount} task(s) fired" else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (running && !state.batteryExempt) {
+            InlineBanner(
+                text = "Battery optimization may kill the service overnight — disable it below for true 24/7 realtime.",
+                severity = BannerSeverity.Warning,
+            )
+        }
         if (running || paused) {
             FlOutlinedButton(
                 text = "Stop",
@@ -270,6 +296,65 @@ private fun ServiceCard(
                 severity = BannerSeverity.Warning,
             )
         }
+    }
+}
+
+/**
+ * 24/7 keep-alive card: shown while Android still "battery-optimizes" the
+ * app — the #1 reason the automation dies overnight. One tap opens the
+ * system exemption dialog; OEM guidance is included because many vendors
+ * (Xiaomi, Oppo, Vivo, Samsung…) need an extra Autostart toggle.
+ */
+@Composable
+private fun KeepAliveCard(onDisableOptimization: () -> Unit) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(
+                imageVector = Icons.Default.WarningAmber,
+                contentDescription = null,
+                tint = com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.warning,
+            )
+            Text(
+                text = "Enable 24/7 realtime",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Text(
+            text =
+                "Battery optimization pauses background work when the screen is off — the app died overnight for " +
+                    "this reason. Allow unrestricted background use so faucet, refill, miner shopping and recovery " +
+                    "never stop.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        FlButton(text = "Disable battery optimization", onClick = onDisableOptimization)
+        Text(
+            text =
+                "On Xiaomi / Oppo / Vivo / Samsung also enable Autostart and set Battery saver to No restrictions " +
+                    "in your phone's settings.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun requestBatteryExemption(context: android.content.Context) {
+    runCatching {
+        context.startActivity(
+            Intent(
+                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                Uri.parse("package:${context.packageName}"),
+            ),
+        )
     }
 }
 

@@ -269,7 +269,7 @@ data class AppSettings(
      */
     val customRpcUrl: String? = null,
     /** FLOP the wallet may spend per day across all automation (global budget). */
-    val dailySpendBudgetFlop: Double = 2.0,
+    val dailySpendBudgetFlop: Double = 10.0,
     /** Wallet balance below which automation pauses spending tasks. */
     val lowBalanceThresholdFlop: Double = 1.0,
     /** Target balance the refill automation tries to reach (≤ max reserve). */
@@ -283,8 +283,8 @@ data class AppSettings(
     val maxDailyRefills: Int = 48,
     /** Preferred miner address override (SS58); null = automatic selection. */
     val preferredMinerAddress: String? = null,
-    /** Maximum escrow per inference session (FLOP). */
-    val maxSessionEscrowFlop: Double = 2.0,
+    /** Maximum escrow per inference session (FLOP); covers a full 4-turn session ≈ 3.1 FLOP. */
+    val maxSessionEscrowFlop: Double = 4.0,
     /** Model id used for inference sessions (default = cheapest ready miner's model). */
     val inferenceModel: String? = null,
     /** Maximum tokens per inference session (256..8192). */

@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- Crash-revive alarm: restores the automation service seconds after a
+         hard crash. Android 12+ special access; falls back to inexact when the
+         user has not granted it. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
     <application
         android:name=".FlApplication"
@@ -93,5 +97,14 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- Crash self-healing: fired by the revive alarm scheduled in the
+             uncaught-exception handler; restores the service only when
+             automation was running. Explicit PendingIntent only — not
+             exported. -->
+        <receiver
+            android:name=".service.ReviveReceiver"
+            android:exported="false" />
     </application>
+
 </manifest>

@@ -6,14 +6,12 @@ import com.secretarrow.flap.automation.TaskConfigStore
 import com.secretarrow.flap.automation.model.NetworkHealth
 import com.secretarrow.flap.core.data.db.AutomationLogDao
 import com.secretarrow.flap.core.data.db.AutomationLogEntity
-import com.secretarrow.flap.core.data.db.SessionDao
-import com.secretarrow.flap.core.data.db.VoucherDao
 import com.secretarrow.flap.core.data.model.WalletAccount
-import com.secretarrow.flap.core.data.repo.FaucetRepository
 import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.engine.NetworkMonitor
 import com.secretarrow.flap.engine.RecoveryCenter
 import com.secretarrow.flap.service.AutopilotService
+import com.secretarrow.flap.service.BatteryStatusMonitor
 import com.secretarrow.flap.service.ServiceController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -22,7 +20,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -49,6 +46,8 @@ data class DashboardStats(
 data class DashboardUiState(
     val loading: Boolean = true,
     val serviceState: AutopilotService.State = AutopilotService.State.STOPPED,
+    val pulse: AutopilotService.Pulse = AutopilotService.Pulse(),
+    val batteryExempt: Boolean = true,
     val masterEnabled: Boolean = true,
     val wallet: WalletAccount? = null,
     val network: NetworkHealth = NetworkHealth(),
@@ -73,13 +72,12 @@ class DashboardViewModel
     constructor(
         private val serviceController: ServiceController,
         private val walletRepository: WalletRepository,
-        private val faucetRepository: FaucetRepository,
-        private val sessionDao: SessionDao,
-        private val voucherDao: VoucherDao,
+        private val statsAggregator: DashboardStatsAggregator,
         private val logDao: AutomationLogDao,
         private val recoveryCenter: RecoveryCenter,
         private val networkMonitor: NetworkMonitor,
         private val configStore: TaskConfigStore,
+        private val batteryStatus: BatteryStatusMonitor,
     ) : ViewModel() {
         private val refreshingBalance = MutableStateFlow(false)
         private val message = MutableStateFlow<String?>(null)
@@ -118,7 +116,14 @@ class DashboardViewModel
             val network: NetworkHealth,
             val pending: List<RecoveryCenter.RecoveryItem>,
             val master: Boolean,
+            val pulse: AutopilotService.Pulse,
+            val batteryExempt: Boolean,
         )
+
+        /** True while Android still "optimizes" the app — the #1 cause of the
+         *  service dying overnight (Doze suspends WorkManager for hours). */
+        private val batteryExempt: StateFlow<Boolean> =
+            batteryStatus.exempt.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
         private val core: StateFlow<Core> =
             combine(
@@ -126,13 +131,15 @@ class DashboardViewModel
                 walletRepository.activeAccount,
                 networkMonitor.health,
                 recoveryCenter.pendingItems,
-                configStore.masterEnabled,
-            ) { serviceState, wallet, network, pending, master ->
-                Core(serviceState, wallet, network, pending, master)
+                combine(configStore.masterEnabled, AutopilotService.pulse, batteryExempt) { master, pulse, exempt ->
+                    Triple(master, pulse, exempt)
+                },
+            ) { serviceState, wallet, network, pending, extras ->
+                Core(serviceState, wallet, network, pending, extras.first, extras.second, extras.third)
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
-                Core(AutopilotService.State.STOPPED, null, NetworkHealth(), emptyList(), true),
+                Core(AutopilotService.State.STOPPED, null, NetworkHealth(), emptyList(), true, AutopilotService.Pulse(), true),
             )
 
         val uiState: StateFlow<DashboardUiState> =
@@ -140,6 +147,8 @@ class DashboardViewModel
                 DashboardUiState(
                     loading = false,
                     serviceState = core.serviceState,
+                    pulse = core.pulse,
+                    batteryExempt = core.batteryExempt,
                     wallet = core.wallet,
                     network = core.network,
                     pendingRecovery = core.pending.size,
@@ -164,19 +173,7 @@ class DashboardViewModel
         /** Recomputes the suspend-only counters (24 h claims, sessions, vouchers). */
         fun refreshStats() {
             viewModelScope.launch {
-                val since = System.currentTimeMillis() - 24 * 3_600_000L
-                val claims =
-                    runCatching {
-                        faucetRepository.recentClaims().first().count { it.requestedAtEpochMs >= since }
-                    }.getOrDefault(0)
-                val sessions = runCatching { sessionDao.active().size }.getOrDefault(0)
-                val vouchers = runCatching { voucherDao.confirmedTotal() }.getOrDefault(0.0)
-                stats.value =
-                    DashboardStats(
-                        claims24h = claims,
-                        activeSessions = sessions,
-                        confirmedVouchersFlop = vouchers,
-                    )
+                stats.value = runCatching { statsAggregator.snapshot() }.getOrDefault(DashboardStats())
             }
         }
 

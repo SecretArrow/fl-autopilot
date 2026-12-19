@@ -127,8 +127,14 @@ object AutomationDefaults {
             maxRetries = if (spending) 2 else 3,
             retryDelaySeconds = 10L,
             exponentialBackoff = true,
-            maxDailyOperations = if (spending) 4 else 96,
-            maxDailySpendFlop = if (spending) 2.0 else 0.0,
+            // Continuous operation: a read-only task at the 10 s floor runs up
+            // to 8 640 times per rolling day — capping it at 96 would kill the
+            // task after 16 minutes. Spending tasks stay bounded (see below).
+            maxDailyOperations = if (spending) 24 else 8_640,
+            // The agent-refill faucet grants 10 FLOP per rolling 24 h and only
+            // rolls over when funds are spent — the daily spend budget matches
+            // that cycle so "belanja miners" runs continuously by default.
+            maxDailySpendFlop = if (spending) 10.0 else 0.0,
             minReserveFlop = if (spending) 1.0 else 0.0,
             priority =
                 when (category) {
@@ -140,16 +146,25 @@ object AutomationDefaults {
         )
 }
 
-/** Tasks enabled out of the box (read-only checks; spending tasks stay OFF until the user opts in). */
+/**
+ * Tasks enabled out of the box — everything the user asked for runs
+ * continuously from the first Start: faucet grants (FAUCET_CLAIM),
+ * multi-refill, miner discovery/selection/monitor, miner shopping
+ * (INFERENCE_RUN — bounded by SpendingGuard, the 10 FLOP daily budget and
+ * the 1 FLOP reserve floor), settlement/recovery watching and read-only
+ * checks. FARM_SESSION stays opt-in (aggressive playbook).
+ */
 private val DEFAULT_ENABLED =
     setOf(
         TaskId.FAUCET_CHECK,
+        TaskId.FAUCET_CLAIM,
         TaskId.FAUCET_STATUS_VERIFY,
         TaskId.BALANCE_CHECK,
         TaskId.REFILL_CHECK,
         TaskId.MINER_DISCOVERY,
         TaskId.MINER_SELECTION,
         TaskId.MINER_MONITOR,
+        TaskId.INFERENCE_RUN,
         TaskId.SESSION_MONITOR,
         TaskId.SETTLEMENT_CHECK,
         TaskId.TX_RECOVERY,

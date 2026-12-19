@@ -10,10 +10,14 @@ import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import com.secretarrow.flap.automation.SchedulerEngine
+import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.core.notifications.NotifAction
 import com.secretarrow.flap.core.notifications.NotifDeeplinks
 import com.secretarrow.flap.core.notifications.Notifier
 import dagger.hilt.android.AndroidEntryPoint
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,9 +37,16 @@ import kotlinx.coroutines.launch
  * allows it (specialUse type — Android 15's 6 h dataSync quota must not gate
  * automation). A partial WakeLock is renewed every 10 minutes while running.
  *
- * When the process is killed the runtime state (Room + DataStore) survives,
- * the BootReceiver restarts the service after reboot, and the WorkManager
- * backstop worker keeps executing overdue tasks with 15-minute granularity.
+ * Continuity ladder when the process dies:
+ *  1. START_STICKY — the system restarts the service with ACTION_START;
+ *  2. the crash handler in [com.secretarrow.flap.FlApplication] schedules a
+ *     2-second revive alarm → [com.secretarrow.flap.service.ReviveReceiver] →
+ *     expedited AutostartWorker (only when automation was running);
+ *  3. the 15-minute WorkManager backstop re-launches the service on every
+ *     pass via [ServiceController.restoreIfRunning];
+ *  4. after reboot / app update the BootReceiver restores it.
+ * The user is also guided to exempt the app from battery optimization —
+ * without that exemption Doze suspends even WorkManager for hours.
  * The scheduler never assumes this service is immortal — every tick is a
  * safe, idempotent pass.
  */
@@ -96,14 +107,14 @@ class AutopilotService : Service() {
         startId: Int,
         fgsType: Int,
     ) {
-        // Android 15+ FGS timeout: stop cleanly; the WorkManager backstop
-        // continues the schedule at 15-minute granularity until the user
-        // reopens the app (which restarts the service).
-        controller.setWasRunning(false)
+        // Android 15+ FGS timeout: do NOT give up — `wasRunning` stays true so
+        // the WorkManager backstop keeps re-launching the service on every
+        // 15-minute pass (and a full-speed restart happens the moment the user
+        // reopens the app).
         stopTicker()
         notifier.postService(
-            title = "FLOP AutoPilot paused by system",
-            text = "Android stopped the background service; automation continues at reduced cadence.",
+            title = "FLOP AutoPilot slowed by system",
+            text = "Android stopped the live service; automation auto-resumes at backstop cadence — open the app to restore 10-second realtime mode.",
             paused = true,
             actions = listOf(NotifAction("Open", NotifDeeplinks.DASHBOARD)),
         )
@@ -138,7 +149,7 @@ class AutopilotService : Service() {
         ensureForeground(
             title =
                 when (state) {
-                    State.RUNNING -> "FLOP AutoPilot running"
+                    State.RUNNING -> RUNNING_TITLE
                     State.PAUSED -> "FLOP AutoPilot paused"
                     State.STOPPED -> "FLOP AutoPilot stopped"
                 },
@@ -150,15 +161,30 @@ class AutopilotService : Service() {
         if (ticker?.isActive == true) return
         ticker =
             scope.launch {
+                var lastNotifRefresh = 0L
                 while (isActive) {
                     if (state.value == State.RUNNING) {
+                        var fired = emptyList<TaskId>()
                         try {
-                            scheduler.runTick()
+                            fired = scheduler.runTick()
                         } catch (ce: CancellationException) {
                             throw ce
                         } catch (e: Exception) {
                             // One broken tick must never kill the loop.
                             android.util.Log.e(TAG, "scheduler tick failed", e)
+                        }
+                        _pulse.value =
+                            Pulse(
+                                lastTickAtEpochMs = System.currentTimeMillis(),
+                                tickCount = _pulse.value.tickCount + 1,
+                                firedCount = fired.size,
+                            )
+                        // Refresh the live notification at most once a minute so
+                        // the user can always SEE the service is alive.
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotifRefresh >= NOTIF_REFRESH_MS) {
+                            lastNotifRefresh = now
+                            ensureForeground(RUNNING_TITLE, paused = false)
                         }
                     }
                     delay(TICK_MS)
@@ -237,11 +263,20 @@ class AutopilotService : Service() {
         paused: Boolean,
     ): Notification {
         notifier.ensureChannels()
+        val pulse = _pulse.value
+        val liveText =
+            if (!paused && pulse.lastTickAtEpochMs > 0) {
+                val at = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(pulse.lastTickAtEpochMs))
+                "Live — last pass $at • ${pulse.tickCount} passes" +
+                    if (pulse.firedCount > 0) " • ${pulse.firedCount} task(s) fired" else ""
+            } else {
+                "Scheduler active — tap to open the dashboard"
+            }
         return androidx.core.app.NotificationCompat
             .Builder(this, com.secretarrow.flap.core.notifications.NotifIds.CHANNEL_SERVICE)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setContentTitle(title)
-            .setContentText("Scheduler active — tap to open the dashboard")
+            .setContentText(liveText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setForegroundServiceBehavior(androidx.core.app.NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -271,6 +306,7 @@ class AutopilotService : Service() {
         private const val TAG = "AutopilotService"
         private const val NOTIF_ID_SERVICE = com.secretarrow.flap.core.notifications.NotifIds.ID_SERVICE
         private const val TICK_MS = 5_000L
+        private const val NOTIF_REFRESH_MS = 60_000L
         private const val WAKELOCK_TAG = "flap:scheduler"
         private const val WAKELOCK_TIMEOUT_MS = 12 * 60 * 1000L
         private const val WAKELOCK_RENEW_MS = 10 * 60 * 1000L
@@ -280,9 +316,24 @@ class AutopilotService : Service() {
         const val ACTION_RESUME = "com.secretarrow.flap.action.RESUME"
         const val ACTION_STOP = "com.secretarrow.flap.action.STOP"
 
+        /** The running-state notification title, reused by the live-refresh pass. */
+        private const val RUNNING_TITLE = "FLOP AutoPilot running"
+
+        /** Liveness proof shown in the notification and on the Dashboard. */
+        data class Pulse(
+            val lastTickAtEpochMs: Long = 0L,
+            val tickCount: Long = 0L,
+            val firedCount: Int = 0,
+        )
+
         private val _state = MutableStateFlow(State.STOPPED)
 
         /** Live service state (RUNNING/PAUSED/STOPPED) for the UI. */
         val state: StateFlow<State> = _state.asStateFlow()
+
+        private val _pulse = MutableStateFlow(Pulse())
+
+        /** Live scheduler pulse: when the last pass ran and how many so far. */
+        val pulse: StateFlow<Pulse> = _pulse.asStateFlow()
     }
 }
