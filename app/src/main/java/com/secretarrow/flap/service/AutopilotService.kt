@@ -68,6 +68,13 @@ class AutopilotService : Service() {
     /** Service lifecycle state observed by the UI. */
     enum class State { RUNNING, PAUSED, STOPPED }
 
+    /** Liveness proof shown in the notification and on the Dashboard. */
+    data class Pulse(
+        val lastTickAtEpochMs: Long = 0L,
+        val tickCount: Long = 0L,
+        val firedCount: Int = 0,
+    )
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(
@@ -318,13 +325,6 @@ class AutopilotService : Service() {
 
         /** The running-state notification title, reused by the live-refresh pass. */
         private const val RUNNING_TITLE = "FLOP AutoPilot running"
-
-        /** Liveness proof shown in the notification and on the Dashboard. */
-        data class Pulse(
-            val lastTickAtEpochMs: Long = 0L,
-            val tickCount: Long = 0L,
-            val firedCount: Int = 0,
-        )
 
         private val _state = MutableStateFlow(State.STOPPED)
 
