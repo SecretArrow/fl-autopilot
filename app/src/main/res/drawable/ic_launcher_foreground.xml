@@ -49,15 +49,12 @@
 
     <!-- Gauge ticks (top-right, autopilot set indicator) -->
     <path
-        android:fillColor="#22D3EE"
-        android:pathAlpha="0.9"
+        android:fillColor="#E622D3EE"
         android:pathData="M72,36 L76.5,40.5 L75.2,41.8 L70.7,37.3 Z" />
     <path
-        android:fillColor="#67E8F9"
-        android:fillAlpha="0.75"
+        android:fillColor="#BF67E8F9"
         android:pathData="M75.8,31.5 L78.5,36.6 L76.9,37.4 L74.2,32.4 Z" />
     <path
-        android:fillColor="#8B5CF6"
-        android:fillAlpha="0.6"
+        android:fillColor="#998B5CF6"
         android:pathData="M80.8,27.6 L82.2,33.2 L80.4,33.6 L79,28 Z" />
 </vector>
