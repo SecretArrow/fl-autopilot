@@ -1,0 +1,482 @@
+package com.secretarrow.flap.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.secretarrow.flap.automation.model.NetworkHealth
+import com.secretarrow.flap.core.designsystem.AddressChip
+import com.secretarrow.flap.core.designsystem.BannerSeverity
+import com.secretarrow.flap.core.designsystem.EmptyState
+import com.secretarrow.flap.core.designsystem.ErrorState
+import com.secretarrow.flap.core.designsystem.FlButton
+import com.secretarrow.flap.core.designsystem.FlOutlinedButton
+import com.secretarrow.flap.core.designsystem.InlineBanner
+import com.secretarrow.flap.core.designsystem.LoadingState
+import com.secretarrow.flap.core.designsystem.SectionHeader
+import com.secretarrow.flap.core.designsystem.StatCard
+import com.secretarrow.flap.core.util.copyToClipboard
+import com.secretarrow.flap.service.AutopilotService
+import androidx.compose.ui.platform.LocalContext
+
+/** Home screen: service state, wallet summary, network, stats, activity. */
+@Composable
+fun DashboardScreen(
+    state: DashboardUiState,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onRefreshBalance: () -> Unit,
+    onConsumeMessage: () -> Unit,
+    onOpenRecovery: () -> Unit,
+    onOpenFaucet: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showStopConfirm by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    if (state.loading) {
+        LoadingState(label = "Loading dashboard…", modifier = modifier)
+        return
+    }
+    state.error?.let { message ->
+        ErrorState(message = message, modifier = modifier, onRetry = { /* flows re-emit */ })
+        return
+    }
+
+    LazyColumn(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .testTag("dashboard"),
+        contentPadding =
+            androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        state.message?.let { text ->
+            item {
+                InlineBanner(
+                    text = text,
+                    severity = BannerSeverity.Info,
+                    action = { TextButton(onClick = onConsumeMessage) { Text("OK") } },
+                )
+            }
+        }
+
+        item { ServiceCard(state, onStart, onPause, onResume, onStop = { showStopConfirm = true }) }
+
+        item {
+            SectionHeader(title = "Wallet", subtitle = "The one permanent automation wallet")
+            WalletCard(state, onRefreshBalance, onCopy = { copyToClipboard(context, it) })
+        }
+
+        item {
+            SectionHeader(title = "Network")
+            NetworkStrip(state.network)
+        }
+
+        item {
+            SectionHeader(title = "Last 24 hours")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StatCard(
+                    label = "Faucet claims",
+                    value = state.stats.claims24h.toString(),
+                    icon = Icons.Default.AccountBalance,
+                    modifier = Modifier.weight(1f),
+                )
+                StatCard(
+                    label = "Active sessions",
+                    value = state.stats.activeSessions.toString(),
+                    icon = Icons.Default.Bolt,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StatCard(
+                    label = "Vouchers confirmed",
+                    value = UiFormatting.formatFlop(state.stats.confirmedVouchersFlop),
+                    icon = Icons.Default.ConfirmationNumber,
+                    supporting = "on-chain total",
+                    modifier = Modifier.weight(1f),
+                )
+                StatCard(
+                    label = "Recovery pending",
+                    value = state.pendingRecovery.toString(),
+                    icon = Icons.Default.WarningAmber,
+                    supporting = if (state.pendingRecovery > 0) "tap Wallet tab to review" else "all clear",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        item {
+            SectionHeader(
+                title = "Recent activity",
+                subtitle = "Latest automation events",
+                trailing = { FlTextLink("Faucet", onClick = onOpenFaucet) },
+            )
+        }
+        if (state.recentLog.isEmpty()) {
+            item {
+                EmptyState(
+                    title = "No automation activity yet",
+                    body = "Start automation or run a task manually — results land here.",
+                )
+            }
+        } else {
+            items(state.recentLog.size) { index ->
+                val row = state.recentLog[index]
+                LogRow(level = row.level, title = row.taskId ?: "automation", body = row.message, atEpochMs = row.atEpochMs)
+            }
+        }
+        if (state.pendingRecovery > 0) {
+            item {
+                InlineBanner(
+                    text = "${state.pendingRecovery} item(s) await recovery — run the Recovery Center.",
+                    severity = BannerSeverity.Warning,
+                    action = { TextButton(onClick = onOpenRecovery) { Text("Open") } },
+                )
+            }
+        }
+        item { Spacer(Modifier.height(72.dp)) }
+    }
+
+    if (showStopConfirm) {
+        AlertDialog(
+            onDismissRequest = { showStopConfirm = false },
+            title = { Text("Stop automation?") },
+            text = {
+                Text(
+                    "This stops the autopilot service and turns the scheduler master switch off. " +
+                        "No task will run until you start it again.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showStopConfirm = false; onStop() }) { Text("Stop") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStopConfirm = false }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+/** Service state card with start/pause/resume/stop. */
+@Composable
+private fun ServiceCard(
+    state: DashboardUiState,
+    onStart: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+) {
+    val running = state.serviceState == AutopilotService.State.RUNNING
+    val paused = state.serviceState == AutopilotService.State.PAUSED
+    val warningColor = com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.warning
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(12.dp)
+                        .background(
+                            when {
+                                running -> MaterialTheme.colorScheme.tertiary
+                                paused -> warningColor
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                            CircleShape,
+                        ),
+            )
+            Text(
+                text =
+                    when {
+                        running -> "Automation running"
+                        paused -> "Automation paused"
+                        else -> "Automation stopped"
+                    },
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.weight(1f))
+            if (!running && !paused) {
+                FlButton(text = "Start", onClick = onStart)
+            } else if (running) {
+                FlOutlinedButton(text = "Pause", onClick = onPause)
+            } else {
+                FlButton(text = "Resume", onClick = onResume)
+            }
+        }
+        if (running || paused) {
+            FlOutlinedButton(
+                text = "Stop",
+                onClick = onStop,
+                modifier = Modifier.align(Alignment.End),
+            )
+        }
+        if (!state.masterEnabled) {
+            InlineBanner(
+                text = "Scheduler master switch is OFF — tasks will not run.",
+                severity = BannerSeverity.Warning,
+            )
+        }
+    }
+}
+
+/** Wallet summary: address chip, balances, nonce, refresh. */
+@Composable
+private fun WalletCard(
+    state: DashboardUiState,
+    onRefreshBalance: () -> Unit,
+    onCopy: (String) -> Unit,
+) {
+    val wallet = state.wallet
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (wallet == null) {
+            Text(
+                "No wallet yet — create one in the Wallet tab to start automating.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return@Column
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                wallet.name,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            AddressChip(address = wallet.address, onCopy = onCopy)
+            Spacer(Modifier.weight(1f))
+            if (state.refreshingBalance) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                IconButton(onClick = onRefreshBalance) {
+                    Icon(
+                        Icons.Default.Refresh,
+                        contentDescription = "Refresh balance",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BalanceValue("Free", wallet.balance?.freeFlop ?: "—")
+            BalanceValue("Reserved", wallet.balance?.reservedFlop ?: "—")
+            BalanceValue("Nonce", wallet.balance?.nonce?.toString() ?: "—")
+        }
+    }
+}
+
+@Composable
+private fun BalanceValue(
+    label: String,
+    rawValue: String,
+) {
+    val value =
+        if (rawValue == "—") {
+            "—"
+        } else {
+            rawValue.toDoubleOrNull()?.let { UiFormatting.formatFlop(it).removeSuffix(" FLOP") } ?: rawValue
+        }
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            value,
+            style = MaterialTheme.typography.titleMedium.copy(fontFamily = FontFamily.Monospace),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/** RPC / faucet / flopmesh online dots. */
+@Composable
+fun NetworkStrip(health: NetworkHealth) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Dot("RPC node", health.rpcOnline)
+        Dot("Faucet", health.faucetOnline)
+        Dot("FlopMesh indexer", health.flopmeshOnline)
+        health.headBlock?.let { head ->
+            Text(
+                "head block #$head",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (!health.rpcOnline && !health.faucetOnline && !health.flopmeshOnline) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.CloudOff,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    "All endpoints unreachable — automation defers signing.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Dot(
+    label: String,
+    online: Boolean,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            modifier =
+                Modifier
+                    .size(8.dp)
+                    .background(
+                        if (online) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+                        CircleShape,
+                    ),
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (online) "online" else "offline",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (online) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
+        )
+    }
+}
+
+/** Small inline text link used inside section headers. */
+@Composable
+fun FlTextLink(
+    text: String,
+    onClick: () -> Unit,
+) {
+    TextButton(onClick = onClick) { Text(text) }
+}
+
+/** One recent-activity row with a level badge. */
+@Composable
+fun LogRow(
+    level: String,
+    title: String,
+    body: String,
+    atEpochMs: Long,
+) {
+    val logLevel = UiFormatting.levelOf(level)
+    val warningColors = com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current
+    val (bg, fg) =
+        when (logLevel) {
+            UiFormatting.LogLevel.OK -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f) to MaterialTheme.colorScheme.tertiary
+            UiFormatting.LogLevel.WARN -> warningColors.warningContainer to warningColors.onWarningContainer
+            UiFormatting.LogLevel.ERROR -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+            UiFormatting.LogLevel.INFO -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(14.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            logLevel.name,
+            style = MaterialTheme.typography.labelSmall,
+            color = fg,
+            modifier =
+                Modifier
+                    .background(bg, RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+            )
+        }
+        Text(
+            UiFormatting.formatAge(atEpochMs, System.currentTimeMillis()),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
