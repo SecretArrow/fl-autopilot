@@ -496,6 +496,8 @@ class FaucetTasksTest {
     fun refill_dailyCapReached_skips() =
         runTest {
             withWallet(0.5)
+            settingsRepository.flow.value =
+                settingsRepository.flow.value.copy(maxDailyRefills = 2)
             // Two granted claims since day start (context.now() = 1000ms → day 0).
             claimDao.rows.value =
                 (1..2).map { i ->

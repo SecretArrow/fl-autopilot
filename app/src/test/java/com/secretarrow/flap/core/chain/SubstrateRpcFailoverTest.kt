@@ -37,9 +37,9 @@ class SubstrateRpcFailoverTest {
                     rpcUrl = dead.url("/").toString(),
                     failoverUrls = listOf(alive.url("/").toString()),
                 )
-            assertEquals("FLOP Testnet", rpc.chainInfo().chain)
+            assertEquals("0x" + "00".repeat(32), rpc.genesisHash())
             // The winning endpoint is pinned for subsequent calls.
-            alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
+            alive.enqueue(ok("""{"result":"0x${"11".repeat(32)}}"""))
             rpc.genesisHash()
             assertEquals(1, dead.requestCount)
             assertEquals(2, alive.requestCount)
@@ -66,7 +66,7 @@ class SubstrateRpcFailoverTest {
                     rpcUrl = deadUrl,
                     failoverUrls = listOf(alive.url("/").toString()),
                 )
-            assertEquals("FLOP Testnet", rpc.chainInfo().chain)
+            assertEquals("0x" + "00".repeat(32), rpc.genesisHash())
         } finally {
             alive.close()
         }
@@ -97,7 +97,7 @@ class SubstrateRpcFailoverTest {
                     onEndpointFailure = { url, _ -> failures += url },
                     onEndpointRecovered = { url, _ -> recoveries += url },
                 )
-            rpc.chainInfo()
+            rpc.genesisHash()
             assertEquals(1, failures.size)
             assertEquals(1, recoveries.size)
             assertEquals(alive.url("/").toString(), recoveries.first())
@@ -181,13 +181,15 @@ class RpcNodeRegistryTest {
         assertEquals(null, RpcNodeRegistry.normalizeEndpoint("   "))
     }
 
+    private val builtin = RpcNodeRegistry.normalizeEndpoint(FlConstants.FLOP_RPC)
+
     @Test
     fun `candidates are custom first, built-ins next, discovered last, deduplicated`() {
         registry.setCustomUrls("https://custom.example, " + FlConstants.FLOP_RPC)
         registry.adoptDiscoveredRpc("wss://discovered.example")
         registry.adoptDiscoveredRpc(FlConstants.FLOP_RPC) // dedup against built-in
         assertEquals(
-            listOf("https://custom.example", FlConstants.FLOP_RPC, "https://discovered.example"),
+            listOf("https://custom.example", builtin, "https://discovered.example"),
             registry.candidates(),
         )
     }
@@ -199,7 +201,7 @@ class RpcNodeRegistryTest {
         registry.reportSuccess("https://fast.example", 100)
         registry.reportFailure("https://dead.example", "connect timeout")
         assertEquals(
-            listOf("https://fast.example", "https://slow.example", FlConstants.FLOP_RPC, "https://dead.example"),
+            listOf("https://fast.example", "https://slow.example", builtin, "https://dead.example"),
             registry.orderedForFailover(),
         )
     }
