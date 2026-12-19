@@ -11,9 +11,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Instrumented smoke test (API 34 emulator in CI): launches the real MainActivity through
- * ActivityScenario and asserts that a real bottom-nav label from nav/FlNav.kt
- * ("Airdrop" — labelFor in FlRoot's NavigationBar) is on screen.
+ * Instrumented smoke test (API 35 emulator in CI): launches the real MainActivity through
+ * ActivityScenario and asserts that a real bottom-nav label from nav/FlRoot.kt
+ * ("Dashboard" — label of the first destination in FlRoot's NavigationBar) is on screen.
  */
 @RunWith(AndroidJUnit4::class)
 class MainActivityScenarioTest {
@@ -38,10 +38,10 @@ class MainActivityScenarioTest {
             }
 
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            val airdropLabel = device.findObject(UiSelector().text("Airdrop"))
+            val dashboardLabel = device.findObject(UiSelector().text("Dashboard"))
             assertTrue(
-                "Bottom-nav label 'Airdrop' from nav/FlNav.kt should be displayed after launch",
-                airdropLabel.waitForExists(10_000),
+                "Bottom-nav label 'Dashboard' from nav/FlRoot.kt should be displayed after launch",
+                dashboardLabel.waitForExists(10_000),
             )
         }
     }
