@@ -32,7 +32,7 @@ jobs:
           java-version: "21"
 
       # Gradle build cache + configuration cache friendly setup.
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
@@ -76,9 +76,9 @@ jobs:
           java-version: "21"
 
       - name: Validate the Gradle wrapper (checksum + distribution source)
-        uses: gradle/actions/wrapper-validation@v4
+        uses: gradle/actions/wrapper-validation@v6
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
 
