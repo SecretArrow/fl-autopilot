@@ -29,7 +29,7 @@ class SubstrateRpcFailoverTest {
                 .body("bad gateway")
                 .build(),
         )
-        alive.enqueue(ok())
+        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
         try {
             val rpc =
                 SubstrateRpc(
@@ -58,7 +58,7 @@ class SubstrateRpcFailoverTest {
 
         val alive = MockWebServer()
         alive.start()
-        alive.enqueue(ok())
+        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
         try {
             val rpc =
                 SubstrateRpc(
@@ -85,7 +85,7 @@ class SubstrateRpcFailoverTest {
                 .body("boom")
                 .build(),
         )
-        alive.enqueue(ok())
+        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
         try {
             val failures = mutableListOf<String>()
             val recoveries = mutableListOf<String>()
