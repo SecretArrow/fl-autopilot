@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Network security policy for FL GO (module H hardening).
+
+     Cleartext (HTTP) traffic is forbidden for EVERY domain — the app only
+     speaks HTTPS. Nothing is pinned: all endpoints use TLS certificates that
+     rotate frequently, so trust follows the system CA store. The base-config
+     below closes the API 26/27 gap too (the platform default only started
+     blocking cleartext at API 28).
+
+     Domains the app talks to (all HTTPS):
+     - testnet.flop.network       Substrate RPC endpoint (chain data, balances)
+     - faucet.flop.network        faucet v2 (signed agent claims, limits, health)
+     - flopmesh.com               technocore mesh / signed chat lane
+     - gpus.flop.finance          GPU provider stats
+     - openrouter.ai              AI provider (OpenAI-compatible, tools)
+     - integrate.api.nvidia.com   AI provider (NVIDIA NIM)
+     - docs.flop.network          guide content + llms.txt announcement polling
+     - github.com                 release announcements (releases.atom)
+     - testnet.flopscan.io        block explorer deep links
+     - plus any custom user-configured AI endpoint (https:// only — an http://
+       URL typed into the AI settings fails closed under this policy)
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

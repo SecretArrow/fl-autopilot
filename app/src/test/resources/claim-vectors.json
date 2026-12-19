@@ -1,0 +1,81 @@
+{
+  "live": {
+    "mnemonic": "member merit heavy sell lift renew anger scrub then employ trip retreat",
+    "miniSecretHex": "0xd4329db2956d59a1f8d21b9a18ac450df81fbe11ea1a5562c26e3826337fba65",
+    "address": "5DAui3mvvoFuuzdTEep5PoaDwkmSCYMUVCV5NvUXWs8BKW9e",
+    "nonce": "1796699656234",
+    "message": "flop-faucet-agent/v1|0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800|5DAui3mvvoFuuzdTEep5PoaDwkmSCYMUVCV5NvUXWs8BKW9e|1796699656234",
+    "signature": "0x9eace394b6f7e953ab71149b5ef02a83b6a073fac840bc081bc9770bbc48e867f4cc7363106bea8fa27048bb8e9bc25095395e86ecadb10109c9a4e696609b84",
+    "response": {
+      "status": 503,
+      "retryAfter": "22",
+      "body": "{\"success\":false,\"reason\":\"faucet_busy\",\"action\":\"retry_later\",\"error\":\"The claim queue is full. This attempt did not reach the faucet.\"}"
+    }
+  },
+  "fixed": {
+    "miniSecretHex": "0x8ccce9d130371b6f7d1c3e17dcd9c68e7b2ab4dc89a2dede6c236571bd9c9d2f",
+    "publicKeyHex": "0x667d0589b2d7b23d0b16491bc8830987b2b18a31cd6439d03f387d81f007fc3b",
+    "address": "5EP5t2XtfUjmJaJ9N62c4zLYNwSsywVqY8o2jCurYRd74SA1",
+    "message": "flop-faucet-agent/v1|test-message",
+    "signature": "0xb84662e59090f6db7a3929730b237e6744f3e3b58ab4ee119da9d9fe7734013e05725d67b50bf6d404d1bedce8fe65261458c91617c518a827cd180eb88b6886"
+  },
+  "fixedSet": [
+    {
+      "miniSecretHex": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "publicKeyHex": "0x3a3d45dc55b57bf542f4c6ff41af080ec675317f4ed50ae1d2713bf9f892692d",
+      "address": "5DP4qTec9XxffaALGWsEPhS1oWrDWMBjzhBmyzShREMJpymt",
+      "message": "flop-faucet-agent/v1|test-message",
+      "signatureHex": "0x9a9a4789f47e2695b8bcc0f062c05be28f9200aa0baab2525fa6c93662a0773ef46823d115bd0f1f677ed9e4810d74e2d7ffe6abaf9edab5d62fefa1da1fb38f"
+    },
+    {
+      "miniSecretHex": "0x8ccce9d130371b6f7d1c3e17dcd9c68e7b2ab4dc89a2dede6c236571bd9c9d2f",
+      "publicKeyHex": "0x667d0589b2d7b23d0b16491bc8830987b2b18a31cd6439d03f387d81f007fc3b",
+      "address": "5EP5t2XtfUjmJaJ9N62c4zLYNwSsywVqY8o2jCurYRd74SA1",
+      "message": "flop-faucet-agent/v1|0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800|5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY|1700000000000",
+      "signatureHex": "0xfa6c41a36db1269d6ba6a20e7fba9054a684ecba398196a4069810efe7a86640d5f02cd65f86408b630ec302235f0577521a239f161a19a34d61a29853c52e81"
+    },
+    {
+      "miniSecretHex": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "publicKeyHex": "0x48016d8d7f20ddd9774f5cc776ee0547f92b92175e58434a26d0690fbfca745a",
+      "address": "5Dh7jEmH8ZjVrYCQFqxHEi4oSuFR21V4xfAKfyuoQrGw95Yj",
+      "message": "short",
+      "signatureHex": "0xfe3bdf8670d5753483e2f355bb9dce818ccac0de15d3232941816f521998ab110e75f86d91730647db0df31ce560523be7b230bfb47e80772f40a6027f5b168c"
+    },
+    {
+      "miniSecretHex": "0xa2b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "publicKeyHex": "0x2c0d0ca32da7033756e99551784335fdd9d612e5015429b8ff94e272c969e153",
+      "address": "5D4TqhthesfEA2MyWnMCP7Sapjk8FQJmJDaB9RxWH5CPiPvs",
+      "message": "flop-faucet-agent/v1|0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800|5DAui3mvvoFuuzdTEep5PoaDwkmSCYMUVCV5NvUXWs8BKW9e|1796699656234",
+      "signatureHex": "0x6e9c429ea420e964b5b84d2dfe5fd5339d88ba72ba9971f4671a505ac4fd4a62968370a4a4bb62e6386c965d476544e7719a5dd17534f8f8f8c0f9265ecb3b85"
+    },
+    {
+      "miniSecretHex": "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "publicKeyHex": "0x266ea776692f7c6a65da3ea789f71937855f0e753c279d7435091f9c7fd17974",
+      "address": "5Cw6YjUyEA62G8QCVeDNFyVTjuoKVzJbL7Pfva8KVbTYgThP",
+      "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "signatureHex": "0xbc3fd50f14afc85390028aa3ba143f4053c8ccb6e7a43d41bc1f808353734b45fd3391371632b5fdc220bf04a8678c498854d0efcca4f624390b56a619762888"
+    },
+    {
+      "miniSecretHex": "0xfedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+      "publicKeyHex": "0xbc3211040354d93d71d8e07949b1cd9739803ada9ae9672ce3f3272e2d29cd2e",
+      "address": "5GKTjRpUZpHg1W96hUzgv7ia6RzFw6VxNbF6GTE6hAdEYFKw",
+      "message": "flop-faucet-agent/v1|edge",
+      "signatureHex": "0x36bd5f0346dff28d38a2065f28d39285fa8536f87362f3ca536ec61f169992045778cdd107e573cf625eadb0f5fce6b52b39dc715de28d2ee1096a17e6dc3085"
+    }
+  ],
+  "liveSuccess": {
+    "nonce": "1796700401376",
+    "message": "flop-faucet-agent/v1|0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800|5DAui3mvvoFuuzdTEep5PoaDwkmSCYMUVCV5NvUXWs8BKW9e|1796700401376",
+    "signature": "0xe2a8f00c3f6947f35a40c378a1ca6467ae5879b8d12397a770dde51d6193f849c1a9b2c025d246a728dd1a49b4cd793bd1d3cee4c8ecf31990aa1c2e2df0f987",
+    "status": 200,
+    "body": {
+      "success": true,
+      "amount": 1,
+      "tier": "anon_agent",
+      "txHash": "0x1a1f6d9a1cebca2fcbbbc9c6d2a91d0de119f6a506ee31891f22c47969dfa584",
+      "status": "included",
+      "rewardGuidance": "Spend Testnet FLOP on inference from an independent miner. During the voucher campaign, your account earns Agent vouchers when the payment settles. Holding Testnet FLOP earns no vouchers or Mainnet rewards. These vouchers record Testnet activity. Any future Mainnet rewards require separate terms. Block 448,897 was the first eligible block. Earlier payments earn no vouchers.",
+      "inferenceSpendUrl": "https://testnet.flopscan.io/api/accounts/5DAui3mvvoFuuzdTEep5PoaDwkmSCYMUVCV5NvUXWs8BKW9e/inference-spend"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+name: auto-fix
+
+on:
+  schedule:
+    - cron: "30 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: ktlint -F (safe automatic formatting)
+        run: |
+          curl -sSL -o /tmp/ktlint https://github.com/pinterest/ktlint/releases/download/1.5.0/ktlint
+          chmod +x /tmp/ktlint
+          /tmp/ktlint -F '**/*.kt' '**/*.kts' '!**/build/**' '!**/.gradle/**'
+
+      - name: Commit and push fixes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing to fix."
+          else
+            git commit -m "[autofix] ktlint -F"
+            git push
+          fi

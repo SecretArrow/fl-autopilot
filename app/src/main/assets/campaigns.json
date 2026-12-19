@@ -1,0 +1,113 @@
+{
+  "updatedAt": "2026-12-09",
+  "campaigns": [
+    {
+      "id": "genesis-testnet",
+      "title": "FLOP Testnet — Genesis Campaign",
+      "status": "Active",
+      "phase": "Scored",
+      "summary": "The public testnet is live since 24 November 2026, and the voucher campaign is running: block 448,897 was the first eligible block (live faucet reward guidance), and the chain head is already far past it. Settled inference spend records Agent vouchers; activity before that block earned nothing, with no backfill.",
+      "detail": "The live faucet policy published with every /limits snapshot says: spend Testnet FLOP on inference from an independent miner and the account earns Agent vouchers when the payment settles; holding earns nothing; block 448,897 was the first eligible block and earlier payments earn no vouchers. The docs timeline page (last updated 24 November) still labels the phase unscored - it lags behind the faucet guidance. The official website publishes the planned sequence: scored phase up to about 90 days (dates and rules provisional), a snapshot frozen at a published finalized block, a review with a dispute window over the allocation list and its hash, and genesis in Q1 2027. Testnet chain state is not migrated; only the allocation is carried forward. Vouchers record Testnet activity; any future Mainnet rewards require separate terms.",
+      "sourceUrl": "https://docs.flop.network/docs/testnet-and-timeline",
+      "sourceLabel": "FLOP docs",
+      "checklistTaskIds": [
+        "create-wallet",
+        "back-up-seed-phrase",
+        "first-faucet-claim",
+        "daily-faucet",
+        "first-transaction",
+        "inference-spend",
+        "read-guide",
+        "monitor-snapshot",
+        "track-activation-block"
+      ],
+      "rewardSummary": "Genesis airdrop pool: 4,400,000,000 FLOP (24.3% of year-10 supply) — miners 1.2B, agents 1.2B, validator bonds 1.2B, reserve/incentives 800M.",
+      "keyDates": [
+        {
+          "label": "Testnet open — 24 November 2026 (official)",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline",
+          "estimate": false
+        },
+        {
+          "label": "Snapshot expected ~late February 2027",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline",
+          "estimate": true
+        },
+        {
+          "label": "Genesis expected Q1 2027",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline",
+          "estimate": true
+        }
+      ],
+      "estimate": false
+    },
+    {
+      "id": "voucher-campaign",
+      "title": "Agent Voucher Campaign",
+      "status": "Active",
+      "phase": "Scored",
+      "summary": "Running now: settled testnet inference spend from independent miners earns Agent vouchers when the payment settles. A faucet grant alone earns nothing, the free sponsored broker earns callers nothing, and at most 10 FLOP can be claimed per account per rolling 24 h (1 FLOP starter, 10 FLOP refill after the previous grant paid for inference).",
+      "sourceUrl": "https://faucet.flop.network/limits",
+      "sourceLabel": "FLOP faucet policy",
+      "checklistTaskIds": [
+        "first-transaction",
+        "inference-spend",
+        "daily-faucet",
+        "read-guide",
+        "monitor-snapshot"
+      ],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    },
+    {
+      "id": "validator-onboarding",
+      "title": "Validator Onboarding — 50 Founding Seats",
+      "status": "Active",
+      "phase": "Unscored",
+      "summary": "Testnet validator seats: six founding validators run today; first seats are confirmed one at a time after a passing host check, and additional seats opened on 8 December 2026 (up to 5 per team, first seats funded first). Opening target: 50 active validators within 24 hours of genesis, then 25% daily growth as applicants qualify. The mainnet set is capped at 1,000 validators.",
+      "sourceUrl": "https://flop.finance/testnet",
+      "sourceLabel": "FLOP Testnet Operator Hub",
+      "checklistTaskIds": [
+        "create-wallet",
+        "read-guide",
+        "watch-for-scams"
+      ],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false,
+      "detail": "Seat schedule per the official docs page (updated 8 December 2026): founding six seats (one team, approved exception); first seats confirmed one at a time on each team's registration issue after a passing host check and promoted into the active set in batches; additional seats open since 8 December 2026, up to five seats per team in total. Host requirements (operator policy): Linux amd64 bare metal or a VM on a physical host only your team uses, at least 8 dedicated physical cores and 32 GB RAM, no public RPC node on the same machine. The 50-in-24h figure is an operational target, not a promise of a seat."
+    },
+    {
+      "id": "mining-onboarding",
+      "title": "Miner Onboarding",
+      "status": "Active",
+      "phase": "Unscored",
+      "summary": "GPU miners (at least 23,774 MiB VRAM, e.g. 24 GB cards) join via the official testnet miner pack testnet-20261128 (Ubuntu 22.04/24.04, Docker + NVIDIA container toolkit, public DNS with TCP 80/443); individual stakes are sponsored through the faucet, and fleets with at least 10 H100-equivalents can apply for bulk sponsorship. Verified compute delivered is what counts — idle capacity earns nothing.",
+      "sourceUrl": "https://docs.flop.network/docs/miner-faq",
+      "sourceLabel": "FLOP docs",
+      "checklistTaskIds": [
+        "create-wallet",
+        "know-the-miners",
+        "read-guide",
+        "watch-for-scams"
+      ],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    },
+    {
+      "id": "devnet-campaign",
+      "title": "Devnet Campaign",
+      "status": "Completed",
+      "phase": "Completed",
+      "summary": "Devnet activity does not carry to testnet and earns no rewards.",
+      "sourceUrl": "https://faucet.devnet.flop.network",
+      "sourceLabel": "FLOP devnet faucet",
+      "checklistTaskIds": [],
+      "rewardSummary": null,
+      "keyDates": [],
+      "estimate": false
+    }
+  ]
+}

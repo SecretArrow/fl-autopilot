@@ -1,0 +1,25 @@
+# Build outputs
+.gradle/
+build/
+app/build/
+local.properties
+captures/
+.cxx/
+.kotlin/
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+
+# Signing material stays in signing/ (password-protected zip), never raw keystores
+*.jks
+*.keystore
+
+# Secrets — never commit tokens or passwords
+.env
+*.env
+secrets.*
+
+# Local deliverables (not part of the repo)
+download/
