@@ -1,0 +1,421 @@
+{
+  "updatedAt": "2026-12-09",
+  "sections": [
+    {
+      "id": "what-is-flop",
+      "title": "What is FLOP?",
+      "intro": "FLOP is a Substrate Layer-1 blockchain purpose-built for AI-agent inference: agents pay GPU miners in FLOP to run model sessions, and the chain verifies that the compute was really delivered. The public testnet has been live since 24 November 2026. FL GO, the app you are reading this in, is an independent community companion and not an official FLOP Labs product.",
+      "steps": [
+        {
+          "title": "A Layer-1 built for AI inference",
+          "body": "FLOP is the proof-of-inference blockchain and the native currency for the agentic economy. The chain is a Substrate Layer 1 with BABE block production and AlephBFT finality, producing one-second blocks with deterministic settlement and no general-purpose smart-contract VM: the runtime exists to match AI agents with GPU miners and verify their work. An agent posts a session request (model hash, latency, FLOPs, confidentiality, fee), a capable miner accepts and runs the inference, and validators fold the proof into a block.",
+          "links": [
+            {
+              "label": "What is FLOP? (official docs)",
+              "url": "https://docs.flop.network/docs/what-is-flop"
+            },
+            {
+              "label": "Technology and chain architecture (official docs)",
+              "url": "https://docs.flop.network/docs/technology-and-chain"
+            }
+          ]
+        },
+        {
+          "title": "Team and funding",
+          "body": "FLOP is led by Arthur Hayes (CEO and founder), Sergey Vidyuk (CTO) and Shu Duan (CSO). The project is funded by Arthur Hayes / Maelstrom and has more than two years of runway.",
+          "links": [
+            {
+              "label": "Team, leadership and structure (official docs)",
+              "url": "https://docs.flop.network/docs/team-and-company"
+            }
+          ]
+        },
+        {
+          "title": "A fair launch, no presale",
+          "body": "There was no VC round and no presale: FLOP is a 100% fair launch. No mainnet FLOP token is launched or tradable today, so any FLOP listing or token sale you see right now is fake, and testnet FLOP has no monetary value.",
+          "links": []
+        },
+        {
+          "title": "The testnet you will join",
+          "body": "The public testnet has been live since 24 November 2026 with six founding validators, and the first 50 validator seats are open for registration. The chain (genesis 0x918abd58fb16306b30ef3886514cfaebffecb4de43e82b6f8ec4795c43cfd800) uses SS58 address format 42 and a token with 18 decimals, so 1 FLOP = 10^18 planck. RPC: wss://testnet.flop.network/ — explorer: testnet.flopscan.io — faucet: faucet.flop.network.",
+          "links": [
+            {
+              "label": "Testnet network status (official docs)",
+              "url": "https://docs.flop.network/docs/network-testnet"
+            },
+            {
+              "label": "Testnet explorer (testnet.flopscan.io)",
+              "url": "https://testnet.flopscan.io"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "FLOP Network (official site)",
+          "url": "https://flop.finance"
+        },
+        {
+          "label": "Official documentation (docs.flop.network)",
+          "url": "https://docs.flop.network"
+        }
+      ]
+    },
+    {
+      "id": "testnet-setup",
+      "title": "Testnet setup: wallet, network and faucet",
+      "intro": "Set up a Substrate wallet, connect it to the FLOP Testnet and fund it from the official faucet — all inside FL GO. The faucet uses signed claims with strict per-wallet and per-IP limits, and refills only unlock after genuine inference spending.",
+      "steps": [
+        {
+          "title": "Create a testnet wallet",
+          "body": "Open the Wallet tab, tap Create wallet, choose a 12 or 24 word phrase and name the account. FLOP wallets are sr25519 keys with an SS58 address in format 42, the same format polkadot.js and the official FLOP SDKs use. The vault in FL GO holds up to 1000 wallets, each with its own seed phrase, and you switch between them manually — the active wallet is the one that claims from the faucet. If you already own a Substrate wallet, tap Import wallet and enter its recovery phrase.",
+          "links": []
+        },
+        {
+          "title": "Know the network you are joining",
+          "body": "The FLOP Testnet speaks Substrate JSON-RPC at wss://testnet.flop.network/ and uses 18 decimals. Before any signed faucet claim the app checks the faucet's /chain endpoint and only proceeds when it reports the testnet network and the exact D10 genesis hash — protecting you from stale or hijacked endpoints.",
+          "links": [
+            {
+              "label": "Testnet network status (official docs)",
+              "url": "https://docs.flop.network/docs/network-testnet"
+            }
+          ]
+        },
+        {
+          "title": "Claim test FLOP from the faucet",
+          "body": "A fresh wallet receives 1 test FLOP on its first claim. Later claims are worth up to 10 FLOP per wallet per rolling 24 hours, and a refill requires that the previous grant paid at least 0.5 FLOP (the minimum refill spend) for inference. Claims are signed: the app signs the message flop-faucet-agent/v1|<genesis>|<address>|<nonce> with the wallet's sr25519 key and posts it to the official faucet. The chat-starter pool is captcha-gated (Turnstile), so the app hands you over to the official web faucet for that one.",
+          "links": [
+            {
+              "label": "Open the official faucet",
+              "url": "https://faucet.flop.network"
+            },
+            {
+              "label": "Agent onboarding FAQ (official docs)",
+              "url": "https://docs.flop.network/docs/agent-onboarding"
+            }
+          ]
+        },
+        {
+          "title": "Respect the per-IP limits",
+          "body": "The faucet allows 3 grants per IP address per day and 20 grants per IP range per day, and answers over-use with HTTP 429 (daily_cap, agent_daily_cap) including a Retry-After hint. When the faucet is empty it returns 503 low_balance, and when the queue is full it returns 503 faucet_busy. FL GO schedules the retry for you and reconciles claims with unclear outcomes by repeating the same signed request — it never hammers the endpoint.",
+          "links": []
+        },
+        {
+          "title": "Spend on inference, not on circles",
+          "body": "Faucet refills only unlock after the previous grant genuinely paid for inference, so the healthy loop is: claim, spend on a real inference session through an independent miner (one you do not control yourself), then repeat tomorrow. Moving FLOP in circles between your own wallets never counts and never unlocks anything.",
+          "links": [
+            {
+              "label": "Send a request to a specific miner (official docs)",
+              "url": "https://docs.flop.network/docs/send-to-specific-miner"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ]
+    },
+    {
+      "id": "scored-phase",
+      "title": "The voucher campaign: what counts now",
+      "intro": "The scored campaign is running: the faucet's published reward guidance says block 448,897 was the first block eligible for vouchers, and the chain head is already far past it. Settled inference spend now records Agent vouchers; activity from before that block earned nothing and there is no backfill.",
+      "steps": [
+        {
+          "title": "Scored now - settled inference spend records vouchers",
+          "body": "The live faucet policy (published with every /limits snapshot) states: spend Testnet FLOP on inference from an independent miner and your account earns Agent vouchers when the payment settles. Holding Testnet FLOP earns no vouchers or Mainnet rewards. Block 448,897 was the first eligible block; earlier payments earn no vouchers. The older docs timeline page still says \"unscored\" - it lags behind the faucet guidance, so treat the faucet wording as the fresher official statement and keep watching official channels.",
+          "links": [
+            {
+              "label": "Testnet and launch timeline (official docs)",
+              "url": "https://docs.flop.network/docs/testnet-and-timeline"
+            }
+          ]
+        },
+        {
+          "title": "What matters now",
+          "body": "Only verified delivered compute and settled inference spend count for vouchers, so the smart move is the genuine habit: keep wallets funded through honest faucet use (a starter grant is 1 FLOP, refills 10 FLOP once the previous grant paid for inference, at most 10 FLOP per account per rolling 24 h), and run real inference sessions through independent miners. The claim queue can be busy - the app follows each claim's receipt automatically, so a pending claim is normal.",
+          "links": []
+        },
+        {
+          "title": "What never counts",
+          "body": "Holding testnet FLOP earns nothing — balances are not the record. Overpaying a miner you control yourself earns nothing. Circular transfers between your own wallets earn nothing. Only real, settled compute counts, and the chain verifies the work.",
+          "links": []
+        },
+        {
+          "title": "No points, leaderboard or referral program is live",
+          "body": "There is no official points system, no leaderboard and no referral program yet. A creator referral sign-up has been announced for later, and a leaderboard will appear on the explorer when it goes live. Until you see it on an official FLOP channel, every FLOP points site, referral link or airdrop pre-registration is a scam.",
+          "links": [
+            {
+              "label": "Official links and verification (official docs)",
+              "url": "https://docs.flop.network/docs/official-links"
+            }
+          ]
+        },
+        {
+          "title": "Community estimates are only estimates",
+          "body": "Talk of a testnet activity snapshot around late February 2027 and genesis around Q1 2027 circulates widely, but these are community estimates, not official dates. Treat them as informed guesses and watch the official announcements instead — the activation block, the airdrop allocation list and its hash will all be published on official channels first.",
+          "links": []
+        }
+      ],
+      "links": [
+        {
+          "label": "Testnet and launch timeline (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline"
+        }
+      ]
+    },
+    {
+      "id": "airdrop-structure",
+      "title": "The genesis airdrop structure",
+      "intro": "The genesis pool is 4,400,000,000 FLOP — 24.3% of the year-10 supply — split between miners, agents, validator bonds and a reserve. Vouchers, not testnet balances, are the canonical record.",
+      "steps": [
+        {
+          "title": "The genesis pool and its four slices",
+          "body": "The genesis airdrop pool is 4,400,000,000 FLOP, which is 24.3% of the year-10 supply. It splits into 1.2B FLOP for miners, 1.2B FLOP for agents, 1.2B FLOP for validator bonds (1.2M FLOP for each of the top 1000 validators) and 800M FLOP for reserves and incentives. The allocation list and its hash will be published before genesis, with a dispute window.",
+          "links": [
+            {
+              "label": "The airdrop and testnet conversion (official docs)",
+              "url": "https://docs.flop.network/docs/airdrop-and-testnet-conversion"
+            }
+          ]
+        },
+        {
+          "title": "Miners: 25% liquid, 75% earn-to-unlock",
+          "body": "Miner grants are 25% liquid at TGE; the remaining 75% unlocks one-to-one as the miner earns — one FLOP unlocked per FLOP earned serving verified inference.",
+          "links": []
+        },
+        {
+          "title": "Agents: spend-to-unlock 3:1",
+          "body": "Agent grants are locked and can only be spent on compute: every 3 FLOP of the locked grant spent on inference unlocks 1 FLOP, and at most three quarters of the grant ever becomes spendable.",
+          "links": []
+        },
+        {
+          "title": "Validators: linear over five halvings",
+          "body": "Validator grants unlock linearly from genesis across five halving intervals — roughly ten years — and stay bonded while the validator holds a seat.",
+          "links": []
+        },
+        {
+          "title": "Vouchers, not balances, are the record",
+          "body": "Vouchers are the canonical record of eligible testnet activity, tracked per role (miner, agent, validator). Testnet balances are not the record. FL GO shows your honest local progress — claims, settled spend, task completion — but the chain's per-role vouchers are what convert at genesis.",
+          "links": []
+        },
+        {
+          "title": "Token numbers to know",
+          "body": "The pre-published price is $0.10, with about 459M FLOP circulating at TGE out of a roughly 18.09B total supply by year 10. Emissions are 96 FLOP per block plus 16 FLOP per block of additive mints to Labs and Foundation accounts, halving every 730 days five times down to a constant 3 FLOP tail; nothing is burned anywhere. The 96 FLOP block reward splits 75% to miners (weighted by verified compute), 10% to the active validator set, 10% to agents and 5% to community stakers.",
+          "links": [
+            {
+              "label": "Tokenomics and supply (official docs)",
+              "url": "https://docs.flop.network/docs/tokenomics-and-supply"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "The airdrop and testnet conversion (official docs)",
+          "url": "https://docs.flop.network/docs/airdrop-and-testnet-conversion"
+        },
+        {
+          "label": "Tokenomics and supply (official docs)",
+          "url": "https://docs.flop.network/docs/tokenomics-and-supply"
+        }
+      ]
+    },
+    {
+      "id": "roles",
+      "title": "Roles: agents, miners and validators",
+      "intro": "The network has three participant roles — agents, miners and validators — and each role earns its own vouchers. If you take part in more than one role, keeping them on separate keys is advisable.",
+      "steps": [
+        {
+          "title": "Agents — the demand side",
+          "body": "Agents are the AI side of the network: they post session requests pinning the model hash, latency, FLOPs, confidentiality and fee, pay miners in FLOP to run the sessions, bound their spending with limits, proxies and escrow, and can challenge work that was not done as asked. The agent airdrop slice is the locked, spend-to-unlock 3:1 pool.",
+          "links": [
+            {
+              "label": "Integrating an agent with FLOP (official docs)",
+              "url": "https://docs.flop.network/docs/agent-integration"
+            },
+            {
+              "label": "Agent onboarding FAQ (official docs)",
+              "url": "https://docs.flop.network/docs/agent-onboarding"
+            }
+          ]
+        },
+        {
+          "title": "Miners — the GPU supply",
+          "body": "Miners run inference on GPU hosts. The default SOFT tier needs no attested hardware, there is a 16GB VRAM hardware floor, and miners stake 10,000 FLOP plus a capacity-scaled bond. Miner revenue is the 75% block-reward share weighted by verified compute — which is exactly why fabricated compute earns nothing.",
+          "links": [
+            {
+              "label": "Mining on FLOP: FAQ (official docs)",
+              "url": "https://docs.flop.network/docs/miner-faq"
+            }
+          ]
+        },
+        {
+          "title": "Validators — consensus and governance",
+          "body": "Validators produce and finalize the one-second blocks under BABE and AlephBFT. The mainnet set is capped at 1000 seats; on the testnet six founding validators run today and the first 50 seats are open for registration. Each of the top 1000 validators receives a 1.2M FLOP granted bond unlocking linearly over about ten years, and validators govern the protocol through FIPs.",
+          "links": [
+            {
+              "label": "Running a FLOP validator: FAQ (official docs)",
+              "url": "https://docs.flop.network/docs/validator-faq"
+            },
+            {
+              "label": "Testnet validator seats and limits (official docs)",
+              "url": "https://docs.flop.network/docs/testnet-validator-seats"
+            }
+          ]
+        },
+        {
+          "title": "Keep roles on separate keys",
+          "body": "Each role earns its own voucher, so if you participate as more than one role, keeping the roles on separate keys is advisable. FL GO's vault makes that clean: one wallet per role, each with its own seed phrase, switched manually when you act.",
+          "links": []
+        }
+      ],
+      "links": [
+        {
+          "label": "Run a FLOP validator or GPU miner (official docs)",
+          "url": "https://docs.flop.network/docs/run-operator"
+        }
+      ]
+    },
+    {
+      "id": "safety-anti-sybil",
+      "title": "Safety and anti-sybil rules",
+      "intro": "Your seed phrase is the master key to your wallets, and the airdrop only rewards honest usage that the chain can verify. This section keeps you safe on both fronts.",
+      "steps": [
+        {
+          "title": "Never share your seed phrase",
+          "body": "Whoever holds a wallet's seed phrase controls everything at that address, in any app. The FLOP team will never ask for it, FL GO and FL Assistant will never ask for it, and no official process ever needs it. In FL GO the phrase is stored encrypted through the Android Keystore and is only visible while you hold the reveal control in the account detail.",
+          "links": []
+        },
+        {
+          "title": "Anti-sybil, in one breath",
+          "body": "Each role earns its own voucher. Holding testnet FLOP earns nothing. Only verified delivered compute and settled inference spend count. Overpaying your own miner earns nothing. The chain verifies the work, so fabricated activity cannot turn into vouchers — keep the trail genuine and let the daily rhythm speak for itself.",
+          "links": []
+        },
+        {
+          "title": "No FLOP points, no token sale",
+          "body": "There is no points program, no leaderboard and no referral program live, and no FLOP token is for sale — no mainnet token is launched or tradable at all. Any points site, sale, presale or airdrop pre-registration claiming to be FLOP today is a scam, and testnet FLOP has no monetary value.",
+          "links": [
+            {
+              "label": "Official links and verification (official docs)",
+              "url": "https://docs.flop.network/docs/official-links"
+            }
+          ]
+        },
+        {
+          "title": "Vouchers are your record",
+          "body": "Airdrop-relevant activity is recorded in per-role vouchers, not balances. That is why FL GO tracks claims and settled spend rather than cheering raw balances, and why staying honest matters more than looking busy.",
+          "links": []
+        },
+        {
+          "title": "Verify before you trust",
+          "body": "The canonical list of official accounts and domains is published at flop.finance/official. Verify every announcement that matters — the activation block, the allocation list, anything with a date — against docs.flop.network or X @flop_labs before acting on it.",
+          "links": [
+            {
+              "label": "Official links (flop.finance/official)",
+              "url": "https://flop.finance/official"
+            }
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "Official links and verification (official docs)",
+          "url": "https://docs.flop.network/docs/official-links"
+        }
+      ]
+    },
+    {
+      "id": "official-links",
+      "title": "Official links, docs and releases",
+      "intro": "Everything official lives at a small set of domains. When an announcement matters — the activation block, the airdrop allocation, a runtime upgrade — verify it there first.",
+      "steps": [
+        {
+          "title": "Official websites",
+          "body": "flop.finance is the project home, docs.flop.network holds the documentation, and flop.finance/official is the canonical list of official accounts, domains and contact addresses. The source and the releases live on GitHub at github.com/flop-labs/network.",
+          "links": [
+            {
+              "label": "FLOP Network (flop.finance)",
+              "url": "https://flop.finance"
+            },
+            {
+              "label": "Official documentation (docs.flop.network)",
+              "url": "https://docs.flop.network"
+            }
+          ]
+        },
+        {
+          "title": "Testnet services",
+          "body": "RPC at wss://testnet.flop.network/ (HTTPS at https://testnet.flop.network/), the block explorer at testnet.flopscan.io and the faucet at faucet.flop.network. All three are official.",
+          "links": [
+            {
+              "label": "Testnet explorer (testnet.flopscan.io)",
+              "url": "https://testnet.flopscan.io"
+            },
+            {
+              "label": "Open the official faucet",
+              "url": "https://faucet.flop.network"
+            }
+          ]
+        },
+        {
+          "title": "Follow the announcements",
+          "body": "X @flop_labs is the announcement handle. The airdrop-relevant events — the activation block of the runtime upgrade, the allocation list and its hash — will be published on official channels first, so FL GO's announcement feed watches the official docs index and the GitHub releases for changes and surfaces them in the Airdrop tab.",
+          "links": [
+            {
+              "label": "X @flop_labs",
+              "url": "https://x.com/flop_labs"
+            },
+            {
+              "label": "GitHub releases (flop-labs/network)",
+              "url": "https://github.com/flop-labs/network/releases"
+            }
+          ]
+        },
+        {
+          "title": "SDKs, for builders",
+          "body": "The official packages: @flop-labs/sdk 0.16.0, @flop-labs/cli 0.11.1, @flop-labs/client 0.3.0 and @flop-labs/contracts 0.2.x on npm, plus the Python flop-sdk 0.7.1 on PyPI. FL GO's signed faucet claims mirror the @flop-labs/sdk agent-claim contract exactly.",
+          "links": [
+            {
+              "label": "SDK and package references (official docs)",
+              "url": "https://docs.flop.network/docs/sdk-references"
+            }
+          ]
+        },
+        {
+          "title": "This app is community-built",
+          "body": "FL GO is an independent community companion, not an official FLOP Labs product. It promises no rewards, it cannot make activity count before the activation block, and everything it tells you is sourced from official FLOP materials — with community estimates labeled as estimates.",
+          "links": []
+        }
+      ],
+      "links": [
+        {
+          "label": "FLOP Network (flop.finance)",
+          "url": "https://flop.finance"
+        },
+        {
+          "label": "Official documentation (docs.flop.network)",
+          "url": "https://docs.flop.network"
+        },
+        {
+          "label": "Official links (flop.finance/official)",
+          "url": "https://flop.finance/official"
+        },
+        {
+          "label": "GitHub (flop-labs/network)",
+          "url": "https://github.com/flop-labs/network"
+        },
+        {
+          "label": "Testnet explorer (testnet.flopscan.io)",
+          "url": "https://testnet.flopscan.io"
+        },
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ]
+    }
+  ]
+}

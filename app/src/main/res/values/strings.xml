@@ -1,0 +1,52 @@
+<resources>
+    <string name="app_name">FL GO</string>
+    <string name="app_name_long">Flop Native — FLOP Network Airdrop Toolkit</string>
+
+    <!-- Notification channels -->
+    <string name="channel_reminders">Session reminders</string>
+    <string name="channel_reminders_desc">Daily reminder to run your testnet inference session</string>
+    <string name="channel_faucet">Faucet</string>
+    <string name="channel_faucet_desc">Faucet refill availability and cooldown updates</string>
+    <string name="channel_alerts">Airdrop alerts</string>
+    <string name="channel_alerts_desc">Important airdrop milestones such as the snapshot window</string>
+    <string name="channel_sync">Background sync</string>
+    <string name="channel_sync_desc">Silent updates of balances and network stats</string>
+
+    <!-- Notification texts -->
+    <string name="notif_daily_title">Time for your FLOP session</string>
+    <string name="notif_daily_text">Run genuine inference on the testnet today to keep earning Agent vouchers.</string>
+    <string name="notif_faucet_title">Faucet refill available</string>
+    <string name="notif_faucet_text">Your 24h faucet window has reset — claim your refill and fund real inference.</string>
+    <string name="notif_snapshot_title">Snapshot window approaching</string>
+    <string name="notif_snapshot_text">The FLOP testnet snapshot is expected in about %1$d days. Make sure every task is done.</string>
+    <string name="notif_ai_title">New participation insight</string>
+    <string name="notif_ai_text">Your FL Assistant found the next best action for your airdrop progress. Open the Airdrop tab to read it.</string>
+    <string name="notif_faucet_ready_title">Faucet claim window open</string>
+    <string name="notif_faucet_ready_text">Your faucet claim window is open — claim testnet FLOP from the Wallet tab.</string>
+    <string name="notif_faucet_granted_title">Faucet claim granted</string>
+    <string name="notif_faucet_granted_text">Auto-claim delivered %1$s FLOP to your active wallet.</string>
+    <string name="notif_faucet_claim_failed_title">Auto-claim failed</string>
+    <string name="notif_faucet_claim_failed_text">The automatic faucet claim did not go through — open the Wallet tab to review and retry.</string>
+    <string name="notif_announcements_title">Ecosystem updates</string>
+    <string name="notif_announcements_text">%1$d ecosystem updates — docs or releases changed. Catch up in the Airdrop tab.</string>
+
+    <!-- Notification Center channels (Wave 1) -->
+    <string name="notif_channel_faucet">Faucet</string>
+    <string name="notif_channel_faucet_desc">Faucet claim windows, grants and claim failures</string>
+    <string name="notif_channel_wallet_balance">Wallet &amp; Balance</string>
+    <string name="notif_channel_wallet_balance_desc">Balance changes, low-balance warnings and refill results</string>
+    <string name="notif_channel_compute_miners">Compute &amp; Miners</string>
+    <string name="notif_channel_compute_miners_desc">Inference sessions, miner health and escrow updates</string>
+    <string name="notif_channel_transactions">Transactions &amp; Recovery</string>
+    <string name="notif_channel_transactions_desc">Sent transfers, confirmations and recovery actions</string>
+    <string name="notif_channel_voucher">Vouchers</string>
+    <string name="notif_channel_voucher_desc">Agent voucher eligibility and confirmations</string>
+    <string name="notif_channel_automation">Automation &amp; System</string>
+    <string name="notif_channel_automation_desc">Task outcomes, scheduler state and system notices</string>
+    <string name="notif_channel_service">Background service</string>
+    <string name="notif_channel_service_desc">The persistent autopilot service status notification</string>
+
+    <!-- Notification Center misc -->
+    <string name="notif_group_summary_text">%1$d new notifications</string>
+    <string name="notif_service_paused_suffix"> (paused)</string>
+</resources>

@@ -1,0 +1,84 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unpack signing material
+        env:
+          FL_KEYSIGN_ZIP_PASSWORD: ${{ secrets.FL_KEYSIGN_ZIP_PASSWORD }}
+        run: |
+          mkdir -p signing/unpacked
+          unzip -P "$FL_KEYSIGN_ZIP_PASSWORD" signing/key-sign-apk.zip -d signing/unpacked
+          test -f signing/unpacked/fl-sign.jks
+
+      - name: Resolve version name (strip the v prefix)
+        run: echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Build signed per-ABI release APKs
+        env:
+          FL_VERSION_NAME: ${{ env.VERSION_NAME }}
+          FL_VERSION_CODE: ${{ github.run_number }}
+          FL_STORE_FILE: ${{ github.workspace }}/signing/unpacked/fl-sign.jks
+          FL_STORE_PASSWORD: ${{ secrets.FL_STORE_PASSWORD }}
+          FL_KEY_ALIAS: ${{ secrets.FL_KEY_ALIAS }}
+          FL_KEY_PASSWORD: ${{ secrets.FL_KEY_PASSWORD }}
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify signatures (apksigner, every artifact)
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          BUILD_TOOLS=$(ls "$SDK/build-tools" | sort -V | tail -1)
+          APKSIGNER="$SDK/build-tools/$BUILD_TOOLS/apksigner"
+          for apk in app/build/outputs/apk/release/*.apk; do
+            echo "Verifying $apk"
+            "$APKSIGNER" verify --print-certs "$apk" | head -5
+          done
+
+      - name: Collect properly named artifacts
+        run: |
+          mkdir -p dist
+          for apk in app/build/outputs/apk/release/*.apk; do
+            base=$(basename "$apk" .apk)             # e.g. app-arm64-v8a-release
+            case "$base" in
+              app-universal-release|app-release)
+                name="fl-toolkit-${VERSION_NAME}-universal.apk"
+                ;;
+              app-*-release)
+                abi=${base#app-}                     # arm64-v8a-release
+                abi=${abi%-release}                  # arm64-v8a
+                name="fl-toolkit-${VERSION_NAME}-${abi}.apk"
+                ;;
+              *)
+                name="fl-toolkit-${VERSION_NAME}-${base}.apk"
+                ;;
+            esac
+            cp "$apk" "dist/$name"
+          done
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          ls -la dist/
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+
+      - name: Clean unpacked signing material
+        if: always()
+        run: rm -rf signing/unpacked

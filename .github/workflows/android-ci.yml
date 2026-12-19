@@ -1,0 +1,89 @@
+name: android-ci
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android-ci.yml"
+  pull_request:
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/android-ci.yml"
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # Gradle build cache + configuration cache friendly setup.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: ktlint
+        run: |
+          curl -sSL -o ktlint https://github.com/pinterest/ktlint/releases/download/1.5.0/ktlint
+          chmod +x ktlint
+          ./ktlint '**/*.kt' '**/*.kts' '!**/build/**' '!**/.gradle/**'
+
+      - name: detekt
+        run: |
+          curl -sSL -o detekt.zip https://github.com/detekt/detekt/releases/download/v1.23.7/detekt-cli-1.23.7.zip
+          unzip -q detekt.zip
+          JAR=$(find . -name "*all.jar" -not -path "./build/*" | head -1)
+          java -jar "$JAR" --input app/src --config config/detekt/detekt.yml \
+            --jvm-target 17 --report xml:build/detekt.xml
+
+      - name: Android lint, unit + Robolectric tests, debug build
+        run: ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug --stacktrace
+
+      - name: Upload test and lint reports (always, for failure triage)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: |
+            app/build/reports/
+            build/detekt.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+  dependencies:
+    # Supply-chain and dependency health: wrapper integrity + full resolution.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Validate the Gradle wrapper (checksum + distribution source)
+        uses: gradle/actions/wrapper-validation@v4
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Resolve every dependency (release + debug + ksp + lint)
+        run: |
+          ./gradlew :app:dependencies --configuration releaseRuntimeClasspath
+          ./gradlew :app:dependencies --configuration debugCompileClasspath
+          ./gradlew :app:dependencies --configuration ksp

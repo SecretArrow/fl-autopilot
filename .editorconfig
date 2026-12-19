@@ -1,0 +1,32 @@
+# ktlint-compatible editorconfig for the FL Android front-end.
+# ktlint (run from android/) picks this up automatically; standard rules cover
+# 4-space indentation, final newline, no trailing whitespace and no wildcard imports.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.{kt,kts}]
+# Longest existing production line is 186 chars (Models.kt) — keep the CI buildable.
+max_line_length = 200
+# Single alphabetical import list, no blank lines or aliases (ktlint import-ordering).
+ij_kotlin_imports_layout = *
+# Forbid on-demand (wildcard) imports entirely (ktlint no-wildcard-imports).
+ij_kotlin_packages_to_use_import_on_demand = unset
+ij_kotlin_code_style_defaults = KLS_OFFICIAL
+ij_kotlin_allow_trailing_comma = true
+ij_kotlin_allow_trailing_comma_on_call_site = true
+# Compose composables are PascalCase by convention; ktlint's function-naming
+# rule does not understand @Composable, so it is disabled project-wide.
+ktlint_standard_function-naming = disabled
+
+[*.{yml,yaml}]
+indent_size = 2
+
+[*.{properties,md}]
+indent_size = 2

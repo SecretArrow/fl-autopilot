@@ -1,0 +1,7 @@
+{
+  "bundledAt": "2026-12-09",
+  "note": "Fallback snapshot bundled with the app; used while the device is offline (testnet data as of 9 December 2026). Tap the refresh icon in the Stats tab to try loading fresh data straight from the network.",
+  "headBlock": 1175225,
+  "readyMiners": 303,
+  "wallets": 2100000
+}

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+
+        <!-- Hilt host activity for Robolectric Compose UI tests (debug builds only). -->
+        <activity
+            android:name="com.secretarrow.flap.testing.HiltTestActivity"
+            android:exported="false" />
+
+    </application>
+
+</manifest>

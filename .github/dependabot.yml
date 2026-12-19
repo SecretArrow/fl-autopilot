@@ -1,0 +1,18 @@
+version: 2
+updates:
+  # Gradle dependencies (version catalog + build scripts)
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      androidx:
+        patterns:
+          - "androidx.*"
+  # GitHub Actions used by the CI/CD pipelines
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

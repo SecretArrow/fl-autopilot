@@ -1,0 +1,316 @@
+{
+  "updatedAt": "2026-12-09",
+  "tasks": [
+    {
+      "id": "create-wallet",
+      "category": "Setup",
+      "title": "Create a dedicated FLOP testnet wallet",
+      "description": "Open the Wallet tab, tap Create wallet, pick a 12 or 24 word phrase, then name the account. The SS58 address (format 42) is used for all of your testnet activity.",
+      "detail": "Use a wallet dedicated to the FLOP testnet so its activity history stays clean and easy to monitor. The vault holds up to 1000 wallets and you switch the active one manually.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "back-up-seed-phrase",
+      "category": "Setup",
+      "title": "Back up the seed phrase outside your phone",
+      "description": "On the back up step, write every word on paper, store it somewhere safe, then confirm you saved it. Never store a photo of the phrase.",
+      "detail": "Every wallet in the vault has its own seed phrase, and each phrase is the only way to recover that wallet. Make sure nobody else can see your screen while you copy it.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "import-wallet",
+      "category": "Setup",
+      "title": "Import a Substrate wallet you already own",
+      "description": "Open the Wallet tab, tap Import wallet, then enter your 12 or 24 word recovery phrase to use the existing SS58 address.",
+      "detail": "The imported address is immediately ready for signed faucet claims, testnet activity and monitoring through the block explorer.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "first-faucet-claim",
+      "category": "Setup",
+      "title": "Claim your first test FLOP from the faucet",
+      "description": "Tap Claim from faucet in the Wallet tab. A fresh wallet receives 1 test FLOP on its first claim; if the pool is captcha-gated, the app hands you over to the official web faucet.",
+      "detail": "Once the grant lands, refresh the balance in the account detail to see your free FLOP.",
+      "links": [
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "first-transaction",
+      "category": "Setup",
+      "title": "Complete your first genuine on-chain activity",
+      "description": "Use the claimed FLOP for a real inference session, then watch the balance and nonce change in the account detail.",
+      "detail": "Press View on explorer in the account detail to verify the activity on testnet.flopscan.io. Circular transfers between your own wallets never count.",
+      "links": [
+        {
+          "label": "Open the explorer",
+          "url": "https://testnet.flopscan.io"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "batch-wallet-setup",
+      "category": "Setup",
+      "title": "Set up batch wallet management",
+      "description": "Open Batch create in the Wallet tab to generate several wallets at once (1-50 per batch, 1000 total), each with its own unique BIP-39 phrase and a shared name prefix.",
+      "detail": "Batch creation runs with progress and cancel support, and switching between wallets is always manual. Multiple wallets are for clean organization and role separation, not for farming vouchers — only verified per-role activity earns anything.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "faucet-ready-notifications",
+      "category": "Setup",
+      "title": "Turn on faucet-ready notifications",
+      "description": "In Settings, enable faucet-ready alerts so the app tells you when the active wallet's next claim window opens.",
+      "detail": "Optionally enable auto-claim: the app then claims on its own at the right time, respects quiet hours and never exceeds the per-IP faucet caps.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "configure-ai-provider",
+      "category": "Setup",
+      "title": "Configure your AI assistant provider",
+      "description": "In Settings, pick an AI provider — OpenRouter, NVIDIA NIM or a custom OpenAI-compatible endpoint — enter your API key and test the connection.",
+      "detail": "The key is stored encrypted on the device. FL Assistant can then call read-only tools such as faucet status, wallet overview and claim history; it never sees seed phrases and never signs anything.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "daily-faucet",
+      "category": "Daily",
+      "title": "Claim the faucet daily with cooldown discipline",
+      "description": "Later claims are worth up to 10 FLOP per wallet per rolling 24 hours, and each refill requires the previous grant to have paid for inference.",
+      "detail": "The claim state on each wallet shows the cooldown, the next eligible time and the lifetime granted amount, so you always know when the next claim makes sense.",
+      "links": [
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "signed-faucet-claim",
+      "category": "Daily",
+      "title": "Complete a signed faucet claim in the app",
+      "description": "FL GO signs the official agent-claim message (flop-faucet-agent/v1|genesis|address|nonce) with your wallet's sr25519 key and posts it to the faucet — after verifying the faucet really serves the FLOP testnet.",
+      "detail": "When the answer is a rate limit the app waits out Retry-After; when the outcome is unclear it reconciles with the same signed request instead of firing a new one.",
+      "links": [
+        {
+          "label": "Open the official faucet",
+          "url": "https://faucet.flop.network"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "inference-spend",
+      "category": "Daily",
+      "title": "Spend test FLOP on genuine AI inference",
+      "description": "Faucet refills only open through genuine usage: the previous grant must have paid at least 0.5 FLOP for settled inference.",
+      "detail": "The current minimum spend always shows on the faucet card. Wash-spending never counts: circular or simulated transactions produce no vouchers.",
+      "links": [
+        {
+          "label": "Agent onboarding FAQ (official docs)",
+          "url": "https://docs.flop.network/docs/agent-onboarding"
+        }
+      ],
+      "difficulty": "Hard"
+    },
+    {
+      "id": "spend-independent-miner",
+      "category": "Daily",
+      "title": "Route inference spend through an independent miner",
+      "description": "Choose a miner you do not control for your inference sessions — the only voucher-relevant activity, and in the current unscored phase even it earns no vouchers yet.",
+      "detail": "Overpaying your own miner earns nothing and holding testnet FLOP earns nothing; only verified delivered compute and settled inference spend will count once scoring starts at the announced activation block.",
+      "links": [
+        {
+          "label": "Send a request to a specific miner (official docs)",
+          "url": "https://docs.flop.network/docs/send-to-specific-miner"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "check-stats",
+      "category": "Daily",
+      "title": "Watch the head block and miners in the Stats tab",
+      "description": "Tap the refresh icon in the Stats tab to load the head block, ready miners, the fee multiplier and the community miner leaderboard.",
+      "detail": "While your device is offline, the Stats tab shows the stored snapshot until the connection returns.",
+      "links": [
+        {
+          "label": "Open the explorer",
+          "url": "https://testnet.flopscan.io"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "ask-fl-assistant",
+      "category": "Daily",
+      "title": "Ask FL Assistant one thing every day",
+      "description": "Open the AI tab and ask about the faucet, claim cooldowns or how to follow the airdrop safely; the assistant can call read-only tools to check your real status.",
+      "detail": "The first time, pick an AI provider in Settings — OpenRouter, NVIDIA NIM or a custom OpenAI-compatible endpoint; your API key is stored encrypted on the device.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "understand-planck",
+      "category": "Advanced",
+      "title": "Understand the planck unit",
+      "description": "1 FLOP = 10^18 planck; the FLOP token uses 18 decimals like most Substrate networks.",
+      "detail": "You never have to compute it yourself: planck balances are converted to FLOP automatically on the Home screen, the Wallet tab and the account detail.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "read-guide",
+      "category": "Advanced",
+      "title": "Read all seven guide sections end to end",
+      "description": "Read from start to finish: what FLOP is, testnet setup, the unscored phase, the airdrop structure, the roles, safety and anti-sybil, and the official links.",
+      "detail": "Use the Open guide button on the Home screen; the same material is the reference FL Assistant uses when answering your questions.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "monitor-snapshot",
+      "category": "Advanced",
+      "title": "Keep your airdrop expectations honest",
+      "description": "The campaign card tracks the official phase — currently unscored — and your checklist. Dates like a snapshot around late February 2027 and genesis around Q1 2027 are community estimates, not official dates.",
+      "detail": "No points, leaderboard or referral program is live yet, so treat anything dated or promising points as noise until it appears on an official channel.",
+      "links": [
+        {
+          "label": "Testnet and launch timeline (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "know-the-miners",
+      "category": "Advanced",
+      "title": "Get to know the miners and the GPU market in the Stats tab",
+      "description": "The leaderboard shows the miners ready to serve inference with their models and in-progress job counts.",
+      "detail": "The GPU market snapshot summarizes known GPU capacity; the numbers are most accurate while online.",
+      "links": [
+        {
+          "label": "FLOP GPU market",
+          "url": "https://gpus.flop.finance"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "review-claim-cooldowns",
+      "category": "Advanced",
+      "title": "Review claim cooldowns across your wallets",
+      "description": "Every wallet keeps its own claim state — cooldown, next eligible time, lifetime granted and refill eligibility — visible in the wallet list and the account detail.",
+      "detail": "The per-wallet cap is 10 FLOP per rolling 24 hours and the first claim is 1 FLOP; a refill needs the previous grant spent on inference. Check the overview before claiming so every wallet stays in its healthy rhythm.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "track-activation-block",
+      "category": "Advanced",
+      "title": "Track the activation-block announcement",
+      "description": "Voucher earning starts at the activation block of a future runtime upgrade — publicly announced and finalized in advance, with block 448,897 the first eligible block and no backfill.",
+      "detail": "Watch the announcements in the Airdrop tab — they come from the official docs index and the GitHub releases — and verify anything decisive on the official docs.",
+      "links": [
+        {
+          "label": "Testnet and launch timeline (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-and-timeline"
+        },
+        {
+          "label": "GitHub releases (flop-labs/network)",
+          "url": "https://github.com/flop-labs/network/releases"
+        }
+      ],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "protect-seed-phrase",
+      "category": "Safety",
+      "title": "Never share your seed phrase",
+      "description": "No legitimate party will ever ask for your seed phrase — not the FLOP team, not FL Assistant; any such request is a scam.",
+      "detail": "The seed phrase is never sent to any server and is stored encrypted through the Android Keystore on your device.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "watch-for-scams",
+      "category": "Safety",
+      "title": "Watch out for FLOP points, token sales and fake channels",
+      "description": "No FLOP token is for sale, no points or referral program is live, and no official process asks for your seed phrase — anything else is a scam.",
+      "detail": "FL GO is an independent community helper app, not an official FLOP Labs product. Before trusting a channel, check it against the canonical list at flop.finance/official.",
+      "links": [
+        {
+          "label": "Official links (flop.finance/official)",
+          "url": "https://flop.finance/official"
+        }
+      ],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "enable-app-lock",
+      "category": "Safety",
+      "title": "Enable app lock to protect the wallet",
+      "description": "Open Settings, find the Security section, and turn on App lock so balances, tasks and the seed phrase stay protected when someone else uses your phone.",
+      "detail": "App lock uses your device screen lock or biometrics and is the second layer above the Keystore encryption.",
+      "links": [],
+      "difficulty": "Easy"
+    },
+    {
+      "id": "export-encrypted-backup",
+      "category": "Safety",
+      "title": "Export an encrypted backup of your vault",
+      "description": "In Settings, export all wallets to an encrypted backup file protected by a passphrase you choose.",
+      "detail": "The export encrypts every wallet's metadata and seed. Store the file and the passphrase separately and safely, and import the backup when you move devices.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "verify-network-security",
+      "category": "Safety",
+      "title": "Verify the app's network security",
+      "description": "FL GO disables cleartext traffic, talks only to documented domains, and checks the faucet's chain identity before signing any claim.",
+      "detail": "The network security configuration covers the testnet RPC, the faucet, the indexers and your chosen AI provider endpoint — nothing else is contacted.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "review-ip-limits",
+      "category": "Safety",
+      "title": "Review per-IP faucet limits before claiming across many wallets",
+      "description": "The faucet allows 3 grants per IP per day and 20 per IP range per day; claiming across many wallets from one connection hits these shared caps quickly.",
+      "detail": "FL GO enforces the caps and spaces out attempts — respect them rather than trying to dodge them. They exist to keep the faucet fair for everyone, and honest per-role activity is what vouchers will measure anyway.",
+      "links": [],
+      "difficulty": "Medium"
+    },
+    {
+      "id": "free-broker-no-vouchers",
+      "category": "Advanced",
+      "title": "Know the free broker: sponsored inference earns no vouchers",
+      "description": "The official free Testnet broker (broker.testnet.flop.network) serves walletless sponsored inference - but its callers earn no vouchers, no transferable balance and no mainnet entitlement. Use it to test agents, never to farm.",
+      "detail": "The official sponsor-wallet register excludes every voucher attributable to sponsored channels from any future mainnet distribution - including vouchers issued to the serving miner (decisions D-0556 and D-0557, register updated 8 December 2026). Sponsored keys get 10 FLOP per key per rolling 24 h under a 100,000 FLOP per-day pool, with 4 concurrent requests. What counts for vouchers is settled inference spend from YOUR wallet through an independent miner.",
+      "links": [
+        {
+          "label": "Free Testnet inference quickstart (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-free-broker"
+        },
+        {
+          "label": "Sponsor wallet register (official docs)",
+          "url": "https://docs.flop.network/docs/testnet-free-broker-voucher-register"
+        }
+      ],
+      "difficulty": "Easy"
+    }
+  ]
+}
