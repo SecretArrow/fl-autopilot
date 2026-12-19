@@ -195,7 +195,8 @@ class FakeTransactionDao : TransactionDao {
     override suspend fun receivedSince(since: Long): Double =
         rows.value.filter { it.direction == "INBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
 
-    override suspend fun unfinalizedGrants(): List<TransactionEntity> = emptyList()
+    override suspend fun unfinalizedGrants(): List<TransactionEntity> =
+        rows.value.filter { it.kind == "FAUCET_GRANT" && it.chainStatus != "Finalized" && it.finalizedAtEpochMs == null }
 }
 
 /** In-memory VoucherDao. */
@@ -282,6 +283,12 @@ class FakeTaskConfigStore : TaskConfigStore {
     val overrides = MutableStateFlow<Map<TaskId, TaskConfig>>(emptyMap())
     val stateUpdates = mutableListOf<Pair<TaskId, TaskRuntime>>()
     val runtime = MutableStateFlow<Map<TaskId, TaskRuntime>>(emptyMap())
+
+    /** Alias over [overrides] for tests asserting on the config flow directly. */
+    val configsFlow: MutableStateFlow<Map<TaskId, TaskConfig>> get() = overrides
+
+    /** Alias over [runtime] for tests asserting on the runtime flow directly. */
+    val statesFlow: MutableStateFlow<Map<TaskId, TaskRuntime>> get() = runtime
 
     override val configs: Flow<Map<TaskId, TaskConfig>> =
         overrides.map { over ->

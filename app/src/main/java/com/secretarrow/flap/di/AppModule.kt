@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
+import com.secretarrow.flap.automation.TaskConfigStore
+import com.secretarrow.flap.automation.TaskConfigStoreImpl
 import com.secretarrow.flap.core.FlCoreBridge
 import com.secretarrow.flap.core.KotlinFlCore
 import com.secretarrow.flap.core.RpcKeys
@@ -30,7 +32,11 @@ import com.secretarrow.flap.core.data.db.FaucetClaimDao
 import com.secretarrow.flap.core.data.repo.ActivityRepository
 import com.secretarrow.flap.core.data.repo.ActivityRepositoryImpl
 import com.secretarrow.flap.core.data.repo.FaucetRepository
-import com.secretarrow.flap.core.data.repo.FaucetRepositoryImpl
+import com.secretarrow.flap.core.data.repo.FaucetRetryScheduler
+import com.secretarrow.flap.work.WorkFaucetRetryScheduler
+import com.secretarrow.flap.core.data.repo.FaucetRepository
+import com.secretarrow.flap.core.data.repo.FaucetRetryScheduler
+import com.secretarrow.flap.work.WorkFaucetRetrySchedulerImpl
 import com.secretarrow.flap.core.data.repo.SettingsRepository
 import com.secretarrow.flap.core.data.repo.SettingsRepositoryImpl
 import com.secretarrow.flap.core.data.repo.WalletRepository

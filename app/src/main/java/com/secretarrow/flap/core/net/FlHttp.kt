@@ -95,20 +95,7 @@ class FlHttp(
                 .post(jsonBody.toRequestBody(jsonMediaType))
         bearerToken?.let { builder.header("Authorization", "Bearer $it") }
         extraHeaders.forEach { (name, value) -> builder.header(name, value) }
-        return execute(builder, retryOnTransportError) { response ->
-            val headers =
-                buildMap {
-                    response.headers.names().forEach { name ->
-                        val values = response.headers(name)
-                        if (!values.isNullOrEmpty()) put(name.lowercase(), values.joinToString(", "))
-                    }
-                }
-            HttpResponse(
-                code = response.code,
-                body = response.body?.string().orEmpty(),
-                headers = headers,
-            )
-        }
+        return execute(builder, retryOnTransportError) { response -> toHttpResponse(response) }
     }
 
     /** Sends a GET with an optional bearer token; throws on non-2xx. */
@@ -136,20 +123,39 @@ class FlHttp(
     ): HttpResponse {
         val builder = Request.Builder().url(url).get()
         bearerToken?.let { builder.header("Authorization", "Bearer $it") }
-        return execute(builder) { response ->
-            HttpResponse(
-                code = response.code,
-                body = response.body?.string().orEmpty(),
-                headers =
-                    buildMap {
-                        response.headers.names().forEach { name ->
-                            val values = response.headers(name)
-                            if (!values.isNullOrEmpty()) put(name.lowercase(), values.joinToString(", "))
-                        }
-                    },
-            )
-        }
+        return execute(builder) { response -> toHttpResponse(response) }
     }
+
+    /**
+     * Status-inspectable GET with arbitrary extra headers (additive; the
+     * OpenRouter `/api/v1/auth/key` and `/api/v1/models` lanes need
+     * `Authorization` plus optional attribution headers on a GET). Identical
+     * semantics to [getRaw] — HTTP statuses are returned, never thrown.
+     */
+    fun getRaw(
+        url: String,
+        bearerToken: String? = null,
+        extraHeaders: Map<String, String>,
+    ): HttpResponse {
+        val builder = Request.Builder().url(url).get()
+        bearerToken?.let { builder.header("Authorization", "Bearer $it") }
+        extraHeaders.forEach { (name, value) -> builder.header(name, value) }
+        return execute(builder) { response -> toHttpResponse(response) }
+    }
+
+    /** Materializes one [HttpResponse] view (lowercased header map) from an OkHttp response. */
+    private fun toHttpResponse(response: Response): HttpResponse =
+        HttpResponse(
+            code = response.code,
+            body = response.body?.string().orEmpty(),
+            headers =
+                buildMap {
+                    response.headers.names().forEach { name ->
+                        val values = response.headers(name)
+                        if (!values.isNullOrEmpty()) put(name.lowercase(), values.joinToString(", "))
+                    }
+                },
+        )
 
     /**
      * Executes the request, retrying exactly once when the transport itself
