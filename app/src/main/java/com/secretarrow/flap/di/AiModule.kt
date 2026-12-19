@@ -25,6 +25,19 @@ import javax.inject.Singleton
  * ([AiKeyManager], [ChatCompletionService]) are @Inject constructors with
  * @Singleton scope and need no explicit providers.
  */
+/**
+ * Wall-clock provider for the AI subsystem ([ChatCompletionService] takes
+ * `() -> Long` for testable timestamps). Dagger cannot use Kotlin default
+ * parameter values, so the function type needs an explicit binding.
+ */
+@Module
+@InstallIn(SingletonComponent::class)
+object AiClockModule {
+    @Provides
+    @Singleton
+    fun provideClock(): () -> Long = System::currentTimeMillis
+}
+
 @Module
 @InstallIn(SingletonComponent::class)
 object AiDbModule {

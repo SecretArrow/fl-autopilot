@@ -1,0 +1,81 @@
+package com.secretarrow.flap.prompt
+
+import com.secretarrow.flap.engine.prompt.AiTextVerifier
+import com.secretarrow.flap.engine.prompt.ForgeRequest
+import com.secretarrow.flap.engine.prompt.PromptForge
+import com.secretarrow.flap.engine.prompt.PromptUniquenessLedger
+import com.secretarrow.flap.engine.prompt.SimilarityVerdict
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The forgeUntilUnique AI-gate logic with a constructor-injected fake
+ * [AiTextVerifier]: similar → regenerate, dissimilar → accept, null → gate
+ * skipped, and the 3-rejection cap prevents an infinite loop. (The verifier
+ * is a constructor dependency of [PromptForge] now — each test builds its own
+ * forge with the verdict behaviour it needs.)
+ */
+class PromptAiVerifierTest {
+    private fun ledger() = PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined)
+
+    private fun forgeWith(verifier: AiTextVerifier): PromptForge = PromptForge(verifier)
+
+    @Test
+    fun `null verdicts skip the gate and accept`() =
+        runTest {
+            val forge = forgeWith(FakeAiTextVerifier().apply { default = null })
+            val l = ledger()
+            l.verifyAndRecord(forge.forgePrompt(ForgeRequest(seed = 100L)))
+            val p = forge.forgeUntilUnique(ForgeRequest(seed = 5L), ledger = l)
+            assertTrue(p.text.isNotEmpty())
+        }
+
+    @Test
+    fun `dissimilar verdict accepts`() =
+        runTest {
+            val forge =
+                forgeWith(FakeAiTextVerifier().apply { default = SimilarityVerdict(false, 5, "different work") })
+            val l = ledger()
+            l.verifyAndRecord(forge.forgePrompt(ForgeRequest(seed = 100L)))
+            val p = forge.forgeUntilUnique(ForgeRequest(seed = 6L), ledger = l)
+            assertTrue(p.text.isNotEmpty())
+        }
+
+    @Test
+    fun `similar verdicts regenerate then hit the 3-rejection cap`() =
+        runTest {
+            val fake = FakeAiTextVerifier().apply { default = SimilarityVerdict(true, 99, "same work") }
+            val forge = forgeWith(fake)
+            val l = ledger()
+            l.verifyAndRecord(forge.forgePrompt(ForgeRequest(seed = 100L)))
+            val p = forge.forgeUntilUnique(ForgeRequest(seed = 7L), ledger = l)
+            // Must terminate (no infinite loop) and still return a prompt.
+            assertTrue(p.text.isNotEmpty())
+            // The verifier was consulted: rejections happened.
+            assertTrue(fake.calls.isNotEmpty())
+        }
+
+    @Test
+    fun `verdict null after exceptions never blocks`() =
+        runTest {
+            val throwing =
+                object : AiTextVerifier {
+                    override suspend fun assessSimilarity(a: String, b: String): SimilarityVerdict? = throw IllegalStateException("boom")
+                }
+            val forge = forgeWith(throwing)
+            val l = ledger()
+            l.verifyAndRecord(forge.forgePrompt(ForgeRequest(seed = 100L)))
+            val p = forge.forgeUntilUnique(ForgeRequest(seed = 8L), ledger = l)
+            assertTrue(p.text.isNotEmpty())
+        }
+
+    @Test
+    fun `a null-verdict verifier runs the forge pure`() =
+        runTest {
+            val forge = forgeWith(FakeAiTextVerifier().apply { default = null })
+            val p = forge.forgeUntilUnique(ForgeRequest(seed = 9L), ledger = ledger())
+            assertTrue(p.text.length in 200..320)
+        }
+}

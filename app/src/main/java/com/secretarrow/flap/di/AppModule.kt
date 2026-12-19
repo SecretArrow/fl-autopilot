@@ -170,5 +170,13 @@ abstract class BindsModule {
 
     @Binds
     @Singleton
+    abstract fun bindFaucetRetryScheduler(impl: WorkFaucetRetryScheduler): FaucetRetryScheduler
+
+    @Binds
+    @Singleton
+    abstract fun bindTaskConfigStore(impl: TaskConfigStoreImpl): TaskConfigStore
+
+    @Binds
+    @Singleton
     abstract fun bindNotifier(impl: SystemNotifier): Notifier
 }

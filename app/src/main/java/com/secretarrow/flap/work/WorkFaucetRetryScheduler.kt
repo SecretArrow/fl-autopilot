@@ -10,6 +10,7 @@ import com.secretarrow.flap.automation.SchedulerEngine
 import com.secretarrow.flap.core.data.repo.FaucetRetryScheduler
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -45,7 +46,7 @@ class FaucetFollowUpWorker
 class WorkFaucetRetryScheduler
     @Inject
     constructor(
-        private val context: Context,
+        @ApplicationContext private val context: Context,
     ) : FaucetRetryScheduler {
         override fun scheduleReadyCheck(atEpochMs: Long?) {
             if (atEpochMs == null) return

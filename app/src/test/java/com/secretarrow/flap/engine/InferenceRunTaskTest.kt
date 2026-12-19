@@ -5,9 +5,13 @@ import com.secretarrow.flap.automation.TaskOutcome
 import com.secretarrow.flap.automation.model.Direction
 import com.secretarrow.flap.automation.model.SessionStatus
 import com.secretarrow.flap.automation.model.TxKind
+import com.secretarrow.flap.core.data.db.toEntity
 import com.secretarrow.flap.core.data.db.toModel
 import com.secretarrow.flap.core.data.model.AppSettings
 import com.secretarrow.flap.core.notifications.NotifCategory
+import com.secretarrow.flap.engine.prompt.PromptForge
+import com.secretarrow.flap.engine.prompt.PromptUniquenessLedger
+import com.secretarrow.flap.prompt.FakePromptDao
 import com.secretarrow.flap.testing.FakeSettingsRepository
 import com.secretarrow.flap.testing.TEST_ADDRESS
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +46,12 @@ class InferenceRunTaskTest {
     fun setUp() {
         selector = MinerSelector(mesh, minerDao, sessionDao, settings, Dispatchers.Unconfined)
         guard = SpendingGuard(balance, sessionDao, transactionDao, settings, Dispatchers.Unconfined)
-        task = InferenceRunTask(mesh, selector, guard, sessionDao, transactionDao, settings, notifier, configStore, Dispatchers.Unconfined)
+        task =
+            InferenceRunTask(
+                mesh, selector, guard, sessionDao, transactionDao, settings, notifier, configStore,
+                PromptForge(com.secretarrow.flap.prompt.FakeAiTextVerifier()), PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined),
+                Dispatchers.Unconfined,
+            )
         balance.balance = 10.0
         mesh.offersResult = listOf(offer("offer-1", minerAddress, minEscrowFlop = 0.4))
         mesh.buyResults.add(MeshSessionResult(code = 200, ok = true, body = "{}"))

@@ -2,6 +2,7 @@ package com.secretarrow.flap.ai
 
 import com.secretarrow.flap.core.data.db.AiKeyEntity
 import com.secretarrow.flap.core.notifications.NotifCategory
+import com.secretarrow.flap.testing.FakeCryptoVault
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

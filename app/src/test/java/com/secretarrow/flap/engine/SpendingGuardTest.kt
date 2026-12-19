@@ -1,5 +1,6 @@
 package com.secretarrow.flap.engine
 
+import com.secretarrow.flap.testing.FakeSettingsRepository
 import com.secretarrow.flap.testing.TEST_ADDRESS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,7 +30,7 @@ class SpendingGuardTest {
         guard = SpendingGuard(balance, sessionDao, transactionDao, settings, Dispatchers.Unconfined)
     }
 
-    private fun approve(planned: Double = 0.5) =
+    private suspend fun approve(planned: Double = 0.5) =
         guard.checkApproval(
             walletAddress = TEST_ADDRESS,
             plannedFlop = planned,

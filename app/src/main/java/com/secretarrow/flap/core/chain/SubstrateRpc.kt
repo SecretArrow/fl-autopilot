@@ -197,6 +197,21 @@ class SubstrateRpc(
             ?: error("submitExtrinsic result was not a string")
     }
 
+    /**
+     * Reads one raw storage item via `state_getStorage` and returns its hex
+     * payload (without the 0x prefix removed — full hex including 0x); null
+     * when the item is absent. Generic escape hatch for pallet map reads
+     * (e.g. the farm capacity oracle); decoding is the caller's job.
+     */
+    fun getStorage(storageKeyHex: String): String? {
+        val result = rpcCall("state_getStorage", buildParams(listOf(storageKeyHex)))
+        return when {
+            result is kotlinx.serialization.json.JsonNull -> null
+            result is kotlinx.serialization.json.JsonPrimitive -> result.content
+            else -> error("storage result was not a hex string")
+        }
+    }
+
     /** POSTs one JSON-RPC method (the HTTP layer retries once on transport errors). */
     private fun rpcCall(
         method: String,

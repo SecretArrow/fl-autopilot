@@ -19,6 +19,10 @@ import com.secretarrow.flap.core.notifications.NotifDeeplinks
 import com.secretarrow.flap.core.notifications.NotifIds
 import com.secretarrow.flap.core.notifications.Notifier
 import com.secretarrow.flap.di.IoDispatcher
+import com.secretarrow.flap.engine.prompt.ForgePurpose
+import com.secretarrow.flap.engine.prompt.ForgeRequest
+import com.secretarrow.flap.engine.prompt.PromptForge
+import com.secretarrow.flap.engine.prompt.PromptUniquenessLedger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -29,13 +33,10 @@ import kotlinx.coroutines.withContext
 /**
  * Forges a distinct, REAL-work inference prompt per session (mode "unique").
  *
- * The flopmesh voucher formula is `min(FLOP paid, G_n × 2e-8)` where G_n grows
- * with real completion tokens and prefill length — so the prompt must ask for
- * genuine work (a substantive technical request), not gibberish, and must be
- * long (200+ chars) and unique per session (a repeated prompt gets a
- * cache-hit and near-zero tokens). Each forged prompt combines a randomly
- * chosen technical topic, a randomly chosen analysis angle, an explicit
- * minimum-length instruction and a UUID suffix that guarantees uniqueness.
+ * SUPERSEDED (kept for reference): the PromptForge engine
+ * (engine/prompt/PromptForge.kt) replaced this legacy forge in the unique
+ * mode path — a six-layer corpus (≈ 1.9 × 10^9 structural combinations)
+ * plus a SHA-256 hash ledger and an optional AI semantic gate.
  */
 internal object InferencePrompts {
     private val TOPICS =
@@ -123,6 +124,8 @@ class InferenceRunTask
         private val settingsRepository: SettingsRepository,
         private val notifier: Notifier,
         private val configStore: TaskConfigStore,
+        private val promptForge: PromptForge,
+        private val promptLedger: PromptUniquenessLedger,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) : AutomationTask {
         override val taskId: TaskId = TaskId.INFERENCE_RUN
@@ -248,8 +251,12 @@ class InferenceRunTask
             }
         }
 
-        /** Unique mode forges per-session real work; fixed mode uses the user's text. */
-        private fun buildPrompt(
+        /**
+         * Unique mode forges per-session real work via PromptForge (corpus
+         * draw + hash-ledger verification + optional AI semantic gate — see
+         * [PromptForge.forgeUntilUnique]); fixed mode uses the user's text.
+         */
+        private suspend fun buildPrompt(
             mode: String,
             fixedPrompt: String,
             opId: String,
@@ -257,7 +264,11 @@ class InferenceRunTask
             if (mode.equals(FIXED_MODE, ignoreCase = true) && fixedPrompt.isNotBlank()) {
                 fixedPrompt
             } else {
-                InferencePrompts.forge(opId.substringAfterLast('-'))
+                promptForge
+                    .forgeUntilUnique(
+                        ForgeRequest(targetChars = 260, purpose = ForgePurpose.SINGLE_SESSION),
+                        ledger = promptLedger,
+                    ).text
             }
 
         private fun ageMinutes(

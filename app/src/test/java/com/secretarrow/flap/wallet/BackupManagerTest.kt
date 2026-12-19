@@ -31,6 +31,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import com.secretarrow.flap.testing.TEST_MNEMONIC_12
 
 // ---------------------------------------------------------------------------
 // In-memory fakes (FakeCryptoVault pattern from app/src/test/.../testing/Fakes.kt)
@@ -119,7 +120,7 @@ class FakeWalletRepository : WalletRepository {
 
     private fun addAccount(
         name: String,
-        mnemonic: String = TEST_MNEMONIC,
+        mnemonic: String = TEST_MNEMONIC_12,
     ): WalletAccount {
         val account =
             WalletAccount(
@@ -217,7 +218,7 @@ class BackupManagerTest {
     @Test
     fun `backup restore round-trip restores the same wallet`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             assertTrue(registryDao.rows.value.single().verified)
             assertEquals(64, backup.sha256.length)
@@ -230,14 +231,14 @@ class BackupManagerTest {
             val restore = backupManager.restoreFromBackup(body, PASSPHRASE).getOrThrow()
             assertTrue(restore.imported)
             assertFalse(restore.alreadyPresent)
-            assertEquals(WalletKeys.importWallet(TEST_MNEMONIC).address, restore.address)
-            assertEquals(TEST_MNEMONIC, walletRepository.importWalletCalls.single().second)
+            assertEquals(WalletKeys.importWallet(TEST_MNEMONIC_12).address, restore.address)
+            assertEquals(TEST_MNEMONIC_12, walletRepository.importWalletCalls.single().second)
         }
 
     @Test
     fun `a wrong passphrase fails instead of restoring garbage`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val body = File(File(context.filesDir, "backups"), backup.fileName).readText()
             val result = backupManager.restoreFromBackup(body, "not-the-passphrase")
@@ -248,7 +249,7 @@ class BackupManagerTest {
     @Test
     fun `a tampered payload fails`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val file = File(File(context.filesDir, "backups"), backup.fileName)
             val tampered =
@@ -267,7 +268,7 @@ class BackupManagerTest {
     @Test
     fun `verifyBackup detects a file that changed on disk`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val file = File(File(context.filesDir, "backups"), backup.fileName)
             file.writeText(file.readText() + "\n")
@@ -277,7 +278,7 @@ class BackupManagerTest {
     @Test
     fun `restore refuses when a different wallet exists`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val body = File(File(context.filesDir, "backups"), backup.fileName).readText()
             // Swap the stored wallet for a DIFFERENT one.
@@ -295,23 +296,23 @@ class BackupManagerTest {
     @Test
     fun `restore imports when no wallet exists`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val body = File(File(context.filesDir, "backups"), backup.fileName).readText()
             walletRepository.delete(walletRepository.accountsFlow.value.single().id)
 
             val restore = backupManager.restoreFromBackup(body, PASSPHRASE).getOrThrow()
             assertTrue(restore.imported)
-            assertEquals(WalletKeys.importWallet(TEST_MNEMONIC).address, restore.address)
+            assertEquals(WalletKeys.importWallet(TEST_MNEMONIC_12).address, restore.address)
             assertEquals(1, walletRepository.walletCount())
         }
 
     @Test
     fun `same-address restore reports alreadyPresent and writes nothing`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val before = walletRepository.accountsFlow.value.single()
-            val restore = backupManager.restoreFromMnemonic(TEST_MNEMONIC).getOrThrow()
+            val restore = backupManager.restoreFromMnemonic(TEST_MNEMONIC_12).getOrThrow()
             assertFalse(restore.imported)
             assertTrue(restore.alreadyPresent)
             assertTrue(restore.matchedExisting)
@@ -323,7 +324,7 @@ class BackupManagerTest {
     fun `backupFreshness reflects the latest verified backup`() =
         runTest {
             assertEquals(null, backupManager.backupFreshness())
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val freshness = backupManager.backupFreshness()
             assertNotNull(freshness)
@@ -333,11 +334,12 @@ class BackupManagerTest {
     @Test
     fun `prune removes old backup files beyond the keep window`() =
         runTest {
-            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC)
+            walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             repeat(4) { backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow() }
             val removed = backupManager.prune(keep = 2)
             assertEquals(2, removed)
-            val remaining = File(File(context.filesDir, "backups")).listFiles()?.size ?: 0
+            val filesDir = (context as android.app.Application).filesDir
+            val remaining = File(filesDir, "backups").listFiles()?.size ?: 0
             assertEquals(2, remaining)
         }
 

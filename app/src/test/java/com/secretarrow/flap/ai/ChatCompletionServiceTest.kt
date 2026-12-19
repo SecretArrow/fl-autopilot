@@ -281,4 +281,3 @@ class ChatCompletionServiceTest {
             assertEquals(512L, call.maxTokens!!)
         }
     }
-}
