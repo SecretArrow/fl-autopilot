@@ -117,7 +117,10 @@ class SessionRunnerTest {
     private val sessionDao = FakeSessionDao()
     private val transactionDao = FakeTransactionDao()
     private val voucherDao = FakeVoucherDao()
-    private val settings = FakeSettingsRepository(computeSettings())
+    // Farm shots plan 3.2 FLOP (escrow 0.5 + fee ~2.6) — the shared
+    // computeSettings() fixture caps dailySpendBudgetFlop at 2.0, which the
+    // guard would rightly refuse, so the farm suite raises it.
+    private val settings = FakeSettingsRepository(computeSettings { copy(dailySpendBudgetFlop = 10.0) })
     private val spendLock: SpendLock = FakeSpendLock()
     private lateinit var guard: SpendingGuard
     private lateinit var runner: SessionRunner

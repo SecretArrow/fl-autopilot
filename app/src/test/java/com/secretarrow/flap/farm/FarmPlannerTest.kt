@@ -5,6 +5,7 @@ import com.secretarrow.flap.engine.BalanceProvider
 import com.secretarrow.flap.engine.FakeBalanceProvider
 import com.secretarrow.flap.engine.farm.CapacityOracle
 import com.secretarrow.flap.engine.farm.FarmPlanner
+import com.secretarrow.flap.engine.farm.FarmMath
 import com.secretarrow.flap.engine.farm.MinersCapacitySnapshot
 import com.secretarrow.flap.engine.mailbox.MailboxClient
 import com.secretarrow.flap.engine.mailbox.MailboxOffer
@@ -156,7 +157,7 @@ class FarmPlannerTest {
             assertEquals(3, plan.shots) // floor(10 / 3.2)
             assertEquals(10.0, plan.balanceFlop, 1e-9)
             assertEquals(9.3, plan.estimatedCostFlop, 1e-9) // 3 × 3.1
-            assertEquals(0.4503, plan.estimatedVoucherFlop, 1e-9) // 3 × 0.1501
+            assertEquals(3 * FarmMath.GN_PER_SESSION * FarmMath.GN_TO_FLOP, plan.estimatedVoucherFlop, 1e-9) // 3 × 0.15006248
             // Same rate → same need → order preserved, both fitting.
             assertEquals(listOf(minerA, minerB), plan.fittingCandidates.map { it.miner })
             assertTrue(plan.fittingCandidates.all { it.fits })

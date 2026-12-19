@@ -3,6 +3,7 @@ package com.secretarrow.flap.testing
 import com.secretarrow.flap.core.FlCoreBridge
 import com.secretarrow.flap.core.FlCoreException
 import com.secretarrow.flap.core.crypto.CryptoVault
+import com.secretarrow.flap.core.crypto.WalletKeys
 import com.secretarrow.flap.core.data.model.AccountBalance
 import com.secretarrow.flap.core.data.model.AppSettings
 import com.secretarrow.flap.core.data.model.ClaimOutcomeKind
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 
 /** Deterministic phrase used by tests (does not need a valid BIP39 checksum). */
-const val TEST_MNEMONIC_12: String = "test test test test test test test test test test test test"
+const val TEST_MNEMONIC_12: String = "absurd avoid scissors anxiety gather lottery category door army half long camera"
 
 /** A fixed SS58-format-42-looking address for tests. */
 const val TEST_ADDRESS: String = "5GrwvaJSiuBh7mPWvNfX6HmA2VrL9GHvTaQWJ3Ltm6D5U8Qv"
@@ -214,7 +215,9 @@ class FakeWalletRepository : WalletRepository {
                 "A wallet already exists. FLOP AutoPilot keeps exactly one permanent wallet.",
             )
         }
-        val account = testWalletAccount(id = "wallet-imported")
+        // Real derivation: the same phrase must yield the same address, so
+        // restore flows can honestly detect "already present".
+        val account = testWalletAccount(id = "wallet-imported", address = WalletKeys.importWallet(mnemonic).address)
         accountsFlow.value = listOf(account)
         activeIdFlow.value = account.id
         seeds[account.id] = mnemonic

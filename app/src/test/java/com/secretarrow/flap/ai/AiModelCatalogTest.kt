@@ -171,7 +171,7 @@ class AiModelCatalogTest {
                 freeBig,
                 freeSmall,
                 paid,
-                testModel("other/mini", context = 8_192, provider = "other"),
+                testModel("other/mini", context = 8_192, provider = "other", promptPrice = 0.1, completionPrice = 0.2),
             )
         assertEquals(listOf("free/big-free", "free/small-free"), catalog.filter(mixed, OrModelFilter(freeOnly = true)).map { it.id })
         assertEquals(listOf("other/mini"), catalog.filter(mixed, OrModelFilter(provider = "other")).map { it.id })

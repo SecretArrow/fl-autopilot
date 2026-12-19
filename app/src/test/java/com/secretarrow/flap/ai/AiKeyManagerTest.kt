@@ -202,7 +202,7 @@ class AiKeyManagerTest {
             assertEquals("sk-or-secretsecret99", seen)
             // The mapped variant returns the block's value, not the key.
             val out = manager.useKeyMapped(added.id) { plaintext -> "len:${plaintext.length}" }
-            assertEquals("len:22", out)
+            assertEquals("len:20", out) // "sk-or-secretsecret99" is 20 chars
         }
 
     @Test

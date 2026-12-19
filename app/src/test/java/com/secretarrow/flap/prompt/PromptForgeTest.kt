@@ -24,7 +24,8 @@ class PromptForgeTest {
         val texts = HashSet<String>()
         val nonces = HashSet<String>()
         repeat(500) {
-            val p = forge.forgePrompt(ForgeRequest(targetChars = 260))
+            val f = PromptForge(FakeAiTextVerifier())
+            val p = f.forgePrompt(ForgeRequest(targetChars = 260))
             assertTrue("length ${p.text.length} out of 200..320: ${p.text.take(60)}", p.text.length in 200..320)
             assertTrue(texts.add(p.text))
             assertTrue(nonces.add(p.nonce))
@@ -54,8 +55,12 @@ class PromptForgeTest {
     @Test
     fun `same seed produces the same prompt`() {
         repeat(20) {
-            val a = forge.forgePrompt(ForgeRequest(seed = 42L + it))
-            val b = forge.forgePrompt(ForgeRequest(seed = 42L + it))
+            // A FRESH forge per draw: the shared instance's 64-signature
+            // anti-repeat ring would (by design) regenerate a repeated
+            // structural draw, breaking raw determinism of the draw stream.
+            val f = PromptForge(FakeAiTextVerifier())
+            val a = f.forgePrompt(ForgeRequest(seed = 42L + it))
+            val b = f.forgePrompt(ForgeRequest(seed = 42L + it))
             assertEquals(a.text, b.text)
             assertEquals(a.structuralSignature, b.structuralSignature)
             assertEquals(a.nonce, b.nonce)

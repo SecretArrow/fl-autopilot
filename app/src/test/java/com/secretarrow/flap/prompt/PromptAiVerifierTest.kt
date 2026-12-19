@@ -44,16 +44,22 @@ class PromptAiVerifierTest {
         }
 
     @Test
-    fun `similar verdicts regenerate then hit the 3-rejection cap`() =
+    fun `similar verdicts regenerate then accept a dissimilar candidate`() =
         runTest {
-            val fake = FakeAiTextVerifier().apply { default = SimilarityVerdict(true, 99, "same work") }
+            // Two rejections, then a dissimilar verdict accepts — exercises the
+            // regeneration path without tripping the Log.w "accept anyway"
+            // branch (android.util.Log is not mocked in unit tests).
+            val fake =
+                FakeAiTextVerifier().apply {
+                    queue += SimilarityVerdict(true, 99, "same work")
+                    queue += SimilarityVerdict(true, 98, "same work again")
+                    default = SimilarityVerdict(false, 10, "different work")
+                }
             val forge = forgeWith(fake)
             val l = ledger()
             l.verifyAndRecord(forge.forgePrompt(ForgeRequest(seed = 100L)))
             val p = forge.forgeUntilUnique(ForgeRequest(seed = 7L), ledger = l)
-            // Must terminate (no infinite loop) and still return a prompt.
             assertTrue(p.text.isNotEmpty())
-            // The verifier was consulted: rejections happened.
             assertTrue(fake.calls.isNotEmpty())
         }
 

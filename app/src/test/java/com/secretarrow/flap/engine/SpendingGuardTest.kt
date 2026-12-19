@@ -34,7 +34,9 @@ class SpendingGuardTest {
         guard.checkApproval(
             walletAddress = TEST_ADDRESS,
             plannedFlop = planned,
-            caps = SpendCaps(minReserveFlop = 1.0, taskDailyBudgetFlop = 1.0, maxSingleFlop = 2.0),
+            // Daily headroom 10 > any planned value in these tests so the
+            // per-operation cap rule is the one under test.
+            caps = SpendCaps(minReserveFlop = 1.0, taskDailyBudgetFlop = 10.0, maxSingleFlop = 2.0),
         )
 
     @Test
@@ -101,10 +103,16 @@ class SpendingGuardTest {
     @Test
     fun `refuses when the task daily budget is exceeded`() =
         runTest {
-            // Task cap 1.0 with 0.8 of sessions bought today.
+            // Task cap 1.0 with 0.8 of sessions bought today (tight caps,
+            // unlike the shared approve() helper raised for the cap test).
             sessionDao.rows.value =
                 listOf(sessionEntity(escrowFlop = 0.8, boughtAtEpochMs = System.currentTimeMillis() - 1000))
-            val decision = approve(0.5) // 0.8 + 0.5 > 1.0
+            val decision =
+                guard.checkApproval(
+                    walletAddress = TEST_ADDRESS,
+                    plannedFlop = 0.5,
+                    caps = SpendCaps(minReserveFlop = 1.0, taskDailyBudgetFlop = 1.0, maxSingleFlop = 10.0),
+                ) // 0.8 + 0.5 > 1.0
             assertFalse(decision.approved)
             assertTrue(decision.reason.contains("task daily budget exceeded"))
         }
@@ -126,6 +134,7 @@ class SpendingGuardTest {
     @Test
     fun `refuses when the single-operation cap is exceeded`() =
         runTest {
+            settings.flow.value = computeSettings { copy(dailySpendBudgetFlop = 10.0) }
             val decision = approve(2.5) // > maxSingleFlop 2.0
             assertFalse(decision.approved)
             assertTrue(decision.reason.contains("single-operation cap"))
