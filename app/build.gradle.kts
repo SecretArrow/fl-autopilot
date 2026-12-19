@@ -48,6 +48,12 @@ android {
                         }.toInt()
                     output.versionCode.set((defaultConfig.versionCode ?: 1) + offset)
                 }
+                // Self-describing artifact names: app + version + ABI + build
+                // type, e.g. fl-autopilot-v1.0.0-arm64-v8a-release.apk.
+                val abiLabel = abi ?: "universal"
+                output.outputFileName.set(
+                    "fl-autopilot-v${defaultConfig.versionName}-$abiLabel-${variant.buildType ?: "debug"}.apk",
+                )
             }
         }
     }
