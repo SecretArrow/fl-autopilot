@@ -23,9 +23,6 @@ data class AccountBalance(
 )
 
 /** Live faucet status summarized from https://faucet.flop.network/limits. */
-@Serializable
-/** Result of trying to claim from the faucet. */
-@Serializable
 // ---------------------------------------------------------------------------
 // Faucet v2 — signed agent claims (official @flop-labs/sdk contract)
 // ---------------------------------------------------------------------------
@@ -258,6 +255,9 @@ data class NotificationPrefs(
 )
 
 /** Voucher-related notification prefs ride on the voucher category. */
+@Serializable
+enum class ThemeMode { System, Light, Dark }
+
 @Serializable
 data class AppSettings(
     val firstRunDone: Boolean = false,

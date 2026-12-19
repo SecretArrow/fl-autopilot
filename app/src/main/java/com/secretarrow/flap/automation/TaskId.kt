@@ -1,5 +1,7 @@
 package com.secretarrow.flap.automation
 
+import kotlinx.serialization.Serializable
+
 /**
  * Every automated operation in FLOP AutoPilot is a first-class task with its
  * own configuration, state and schedule. The registry below is the single
@@ -153,6 +155,7 @@ val TaskId.isSpending: Boolean
  * DataStore (key `task_config_<id>`); survives updates, crashes and reboots.
  * All fields are user-editable in the Automation Settings Center.
  */
+@Serializable
 data class TaskConfig(
     val taskId: TaskId,
     val enabled: Boolean = true,

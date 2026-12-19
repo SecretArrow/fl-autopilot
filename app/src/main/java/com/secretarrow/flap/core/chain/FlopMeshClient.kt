@@ -117,7 +117,7 @@ class FlopMeshClient(
                 else -> true
             }
         val expires =
-            o.str("expiresAt") ?: o.str("expiry")
+            (o.str("expiresAt") ?: o.str("expiry"))
                 ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         return SessionOffer(
             id = id,
@@ -162,12 +162,12 @@ class FlopMeshClient(
         try {
             val body =
                 kotlinx.serialization.json.buildJsonObject {
-                    put("address", address)
-                    put("offerId", offerId)
-                    put("maxFlop", maxFlop)
-                    put("model", model)
-                    put("maxTokens", maxTokens.coerceIn(256, 8192))
-                    put("prompt", prompt)
+                    put("address", kotlinx.serialization.json.JsonPrimitive(address))
+                    put("offerId", kotlinx.serialization.json.JsonPrimitive(offerId))
+                    put("maxFlop", kotlinx.serialization.json.JsonPrimitive(maxFlop))
+                    put("model", kotlinx.serialization.json.JsonPrimitive(model))
+                    put("maxTokens", kotlinx.serialization.json.JsonPrimitive(maxTokens.coerceIn(256, 8192)))
+                    put("prompt", kotlinx.serialization.json.JsonPrimitive(prompt))
                 }
             val response = http.postJson("$baseUrl/api/session", json.encodeToString(JsonObject.serializer(), body))
             SessionResponse(code = response.code, ok = response.isSuccessful, body = response.body)

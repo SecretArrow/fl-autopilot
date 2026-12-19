@@ -1,0 +1,305 @@
+package com.secretarrow.flap.engine
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import androidx.annotation.RequiresPermission
+import com.secretarrow.flap.automation.AutomationJson
+import com.secretarrow.flap.automation.AutomationTask
+import com.secretarrow.flap.automation.TaskContext
+import com.secretarrow.flap.automation.TaskId
+import com.secretarrow.flap.automation.TaskOutcome
+import com.secretarrow.flap.automation.model.EndpointHealth
+import com.secretarrow.flap.automation.model.NetworkHealth
+import com.secretarrow.flap.core.ChainClients
+import com.secretarrow.flap.core.chain.FlConstants
+import com.secretarrow.flap.core.data.db.AutomationLogDao
+import com.secretarrow.flap.core.data.db.AutomationLogEntity
+import com.secretarrow.flap.core.data.db.NetworkHealthDao
+import com.secretarrow.flap.core.data.db.NetworkHealthEntity
+import com.secretarrow.flap.di.IoDispatcher
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+
+/**
+ * Probes the three endpoints the app depends on — the FLOP RPC node, the
+ * faucet and the flopmesh indexer — and persists a [NetworkHealth] snapshot.
+ *
+ * DUPLICATE-PAYMENT PREVENTION (indirect but essential): the genesis hash is
+ * verified against [FlConstants.D10_GENESIS_HASH] on every probe. A mismatch
+ * marks the RPC offline with "genesis mismatch — wrong network?", which makes
+ * [NetworkMonitor.deferReason] non-null and keeps every engine that consults
+ * the monitor from signing ANYTHING against the wrong network — the class of
+ * failure where a payment "reappears" and gets re-submitted.
+ *
+ * Engines consult [NetworkMonitor] themselves at the top of `execute()`
+ * (returning `Skipped("network offline")`); the SchedulerEngine does NOT gate
+ * on it centrally — other waves' tasks may adopt the pattern later.
+ */
+@Singleton
+class NetworkCheckTask
+    @Inject
+    constructor(
+        private val clients: ChainClients,
+        private val networkHealthDao: NetworkHealthDao,
+        private val logDao: AutomationLogDao,
+        private val monitor: NetworkMonitor,
+        @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    ) : AutomationTask {
+        override val taskId: TaskId = TaskId.NETWORK_CHECK
+
+        override suspend fun execute(context: TaskContext): TaskOutcome =
+            withContext(ioDispatcher) {
+                val nowMs = context.now()
+                try {
+                    val health = probe(nowMs)
+                    persist(health, nowMs)
+                    monitor.update(health)
+                    logDao.insert(
+                        AutomationLogEntity(
+                            taskId = taskId.name,
+                            level = if (health.allOnline) "OK" else "WARN",
+                            message = describe(health),
+                            atEpochMs = nowMs,
+                        ),
+                    )
+                    if (!health.rpcOnline && !health.faucetOnline && !health.flopmeshOnline) {
+                        TaskOutcome.Error("all endpoints unreachable: ${health.endpoints.joinToString { it.detail ?: it.endpoint }}")
+                    } else if (health.allOnline) {
+                        TaskOutcome.Ok(describe(health), mutated = true)
+                    } else {
+                        TaskOutcome.Ok("${describe(health)} (degraded)", mutated = true)
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    TaskOutcome.Error("network check failed: ${e.message ?: e.javaClass.simpleName}")
+                }
+            }
+
+        /** Probes all three endpoints; a failing probe degrades, never aborts. */
+        internal fun probe(nowMs: Long): NetworkHealth {
+            val rpc = probeEndpoint("rpc") { probeRpc() }
+            val faucet = probeEndpoint("faucet") { probeFaucet() }
+            val mesh = probeEndpoint("flopmesh") { probeFlopmesh() }
+            val rpcResult = rpc.result
+            val meshResult = mesh.result
+            return NetworkHealth(
+                rpcOnline = rpc.online,
+                faucetOnline = faucet.online,
+                flopmeshOnline = mesh.online,
+                headBlock = (meshResult?.second ?: rpcResult?.second)?.takeIf { it > 0 },
+                chainName = (rpcResult?.third)?.chain,
+                genesisHash = rpc.genesis,
+                checkedAtEpochMs = nowMs,
+                endpoints = listOf(rpc.health, faucet.health, mesh.health),
+            )
+        }
+
+        /** One probe outcome split into its persisted health row and evidence. */
+        private data class Probe(
+            val health: EndpointHealth,
+            val online: Boolean,
+            val genesis: String? = null,
+            val result: Triple<Long, Long?, SubstrateChainSnapshot?>? = null,
+        )
+
+        private fun probeEndpoint(name: String, block: () -> Probe): Probe =
+            try {
+                block()
+            } catch (e: Exception) {
+                Probe(
+                    health = EndpointHealth(
+                        endpoint = name,
+                        online = false,
+                        latencyMs = null,
+                        lastCheckedEpochMs = 0,
+                        detail = e.message ?: e.javaClass.simpleName,
+                    ),
+                    online = false,
+                )
+            }
+
+        private data class SubstrateChainSnapshot(
+            val chain: String,
+            val genesis: String,
+        )
+
+        /** RPC probe: chainInfo + genesis verification + head fallback. */
+        private fun probeRpc(): Probe {
+            val start = System.nanoTime()
+            val chainInfo = clients.substrate.chainInfo()
+            val genesis = clients.substrate.genesisHash()
+            val latencyMs = (System.nanoTime() - start) / NANOS_PER_MS
+            val genesisOk = genesis.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)
+            val head = if (genesisOk) runCatching { clients.substrate.headBlock() }.getOrNull() else null
+            return Probe(
+                health = EndpointHealth(
+                    endpoint = "rpc",
+                    online = genesisOk,
+                    latencyMs = latencyMs,
+                    lastCheckedEpochMs = 0,
+                    detail = if (genesisOk) null else "genesis mismatch — wrong network?",
+                ),
+                online = genesisOk,
+                genesis = genesis,
+                result = Triple(latencyMs, head, SubstrateChainSnapshot(chainInfo.chain, genesis)),
+            )
+        }
+
+        /** Faucet probe: GET {FAUCET_URL}/chain — HTTP 200 = online. */
+        private fun probeFaucet(): Probe {
+            val start = System.nanoTime()
+            clients.http.getText("${FlConstants.FAUCET_URL}/chain")
+            val latencyMs = (System.nanoTime() - start) / NANOS_PER_MS
+            return Probe(
+                health = EndpointHealth(endpoint = "faucet", online = true, latencyMs = latencyMs, lastCheckedEpochMs = 0),
+                online = true,
+            )
+        }
+
+        /** Flopmesh probe: GET {FLOPMESH_URL}/live — parse the head number. */
+        private fun probeFlopmesh(): Probe {
+            val start = System.nanoTime()
+            val live = clients.flopmesh.live()
+            val latencyMs = (System.nanoTime() - start) / NANOS_PER_MS
+            return Probe(
+                health = EndpointHealth(
+                    endpoint = "flopmesh",
+                    online = true,
+                    latencyMs = latencyMs,
+                    lastCheckedEpochMs = 0,
+                    detail = "head ${live.head}",
+                ),
+                online = true,
+                result = Triple(latencyMs, live.head, null),
+            )
+        }
+
+        private suspend fun persist(health: NetworkHealth, nowMs: Long) {
+            networkHealthDao.insert(
+                NetworkHealthEntity(
+                    json = AutomationJson.json.encodeToString(health),
+                    checkedAtEpochMs = nowMs,
+                ),
+            )
+            networkHealthDao.prune(cutoff = nowMs - HISTORY_RETENTION_MS)
+        }
+
+        /** Human summary: "rpc 120ms · faucet 85ms · mesh 200ms · head 12345". */
+        internal fun describe(health: NetworkHealth): String {
+            val parts = health.endpoints.map { ep ->
+                val latency = ep.latencyMs?.let { "${it}ms" } ?: "unreachable"
+                "${ep.endpoint} $latency"
+            }
+            val head = health.headBlock?.let { " · head $it" } ?: ""
+            return "${parts.joinToString(" · ")}$head"
+        }
+
+        private companion object {
+            const val NANOS_PER_MS = 1_000_000L
+            const val HISTORY_RETENTION_MS = 100 * 5 * 60 * 1000L
+        }
+    }
+
+/**
+ * Live network health singleton. Hydrated from [NetworkHealthDao.latest()] at
+ * init, updated by every [NetworkCheckTask] run, and kept fresh between polls
+ * by a [ConnectivityManager.NetworkCallback] (registered once in init with
+ * [Context.registerDefaultNetworkCallback]; the manifest holds
+ * ACCESS_NETWORK_STATE). The callback is never unregistered: this object is a
+ * process-lifetime @Singleton, so unregistering would only happen at process
+ * death — documented here instead of pretending a @PreDestroy exists.
+ *
+ * Engines consult [deferReason] themselves at the top of `execute()` and map a
+ * non-null reason to `Skipped(reason)`; the scheduler does NOT centrally gate
+ * on this monitor.
+ */
+@Singleton
+class NetworkMonitor
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        networkHealthDao: NetworkHealthDao,
+        @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    ) : RecoveryNetworkGate {
+        private val healthFlow = MutableStateFlow(NetworkHealth())
+        private val systemOnlineFlow = MutableStateFlow(true)
+        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        /** Latest known ecosystem health (all-offline until the first poll). */
+        val health: StateFlow<NetworkHealth> = healthFlow.asStateFlow()
+
+        /** True when ANY of rpc/faucet/flopmesh was reachable on the last poll. */
+        val isOnline: StateFlow<Boolean> =
+            combine(healthFlow, systemOnlineFlow) { health, system ->
+                system && (health.rpcOnline || health.faucetOnline || health.flopmeshOnline)
+            }.stateIn(scope, SharingStarted.Eagerly, true)
+
+        /** Non-null when an engine should defer: "network offline". */
+        override fun deferReason(): String? =
+            if (isOnline.value) null else DEFER_OFFLINE
+
+        init {
+            // Hydrate the last persisted snapshot so a fresh process starts with
+            // real data instead of an all-offline placeholder.
+            kotlinx.coroutines.runBlocking {
+                withContext(ioDispatcher) {
+                    networkHealthDao.latest()?.json?.let { raw ->
+                        runCatching { AutomationJson.json.decodeFromString<NetworkHealth>(raw) }
+                            .getOrNull()
+                    }?.let { healthFlow.value = it }
+                }
+            }
+            // Live reachability signal between polls. ACCESS_NETWORK_STATE is a
+            // normal permission declared in the manifest.
+            try {
+                val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                manager?.registerDefaultNetworkCallback(
+                    object : ConnectivityManager.NetworkCallback() {
+                        override fun onAvailable(network: Network) {
+                            systemOnlineFlow.value = true
+                        }
+
+                        override fun onLost(network: Network) {
+                            systemOnlineFlow.value = false
+                        }
+
+                        override fun onCapabilitiesChanged(
+                            network: Network,
+                            networkCapabilities: NetworkCapabilities,
+                        ) {
+                            systemOnlineFlow.value =
+                                networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        }
+                    },
+                )
+            } catch (_: Exception) {
+                // No ConnectivityManager service (rare OEM shadows): poll-only mode.
+            }
+        }
+
+        /** Called by [NetworkCheckTask] after every probe. */
+        fun update(health: NetworkHealth) {
+            healthFlow.value = health
+        }
+
+        private companion object {
+            const val DEFER_OFFLINE = "network offline"
+        }
+    }
+

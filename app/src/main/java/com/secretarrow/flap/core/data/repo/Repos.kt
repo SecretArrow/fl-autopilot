@@ -52,6 +52,35 @@ object ActivityKinds {
 }
 
 /**
+ * Offline wallet activity log (Room `activity_event` table) powering the
+ * participation statistics and the account activity panels. Implementation:
+ * `ActivityRepositoryImpl`.
+ */
+interface ActivityRepository {
+    /** Newest activity events across all accounts (bounded, newest first). */
+    val recent: Flow<List<com.secretarrow.flap.core.data.db.ActivityEventEntity>>
+
+    /** Activity events of one account (newest first). */
+    fun forAccount(accountId: String): Flow<List<com.secretarrow.flap.core.data.db.ActivityEventEntity>>
+
+    /** Records one activity event (free/nonce snapshot optional). */
+    suspend fun record(
+        accountId: String,
+        address: String,
+        kind: String,
+        detail: String,
+        freeFlop: String?,
+        nonce: Long?,
+    )
+
+    /** Faucet claims recorded for one account (participation statistic). */
+    suspend fun faucetClaimCount(accountId: String): Int
+
+    /** Deletes all activity of one account. */
+    suspend fun clear(accountId: String)
+}
+
+/**
  * Faucet v2: signed agent claims with typed outcomes, reconciliation of
  * ambiguous attempts, cooldown/eligibility tracking and pool monitoring.
  */
@@ -82,6 +111,21 @@ interface FaucetRepository {
 
     /** Reconciles Unknown-outcome attempts by repeating the same nonce+signature. */
     suspend fun reconcile(): Int
+
+    /**
+     * The faucet /chain identity (network + genesis hash) — the same endpoint
+     * binding [claim] verifies before anything is signed. Read-only; engines
+     * use it to fail fast (terminal) when the endpoint is not the D10 testnet.
+     */
+    suspend fun faucetChainInfo(): com.secretarrow.flap.core.data.model.FaucetChainInfo
+
+    /**
+     * Reconciles ONE ambiguous claim: settles it on the read-only status lane
+     * when it holds an asynchronous receipt, else by repeating the SAME
+     * address + nonce + signature (never a fresh nonce). Returns the updated
+     * record; a still-`Unknown` answer stays unreconciled for the next pass.
+     */
+    suspend fun reconcileClaim(record: com.secretarrow.flap.core.data.model.ClaimRecord): com.secretarrow.flap.core.data.model.ClaimRecord
 }
 
 /** Schedules one-shot faucet follow-ups (retry / readiness) — implemented in work/. */
