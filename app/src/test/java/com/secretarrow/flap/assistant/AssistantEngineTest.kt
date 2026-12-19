@@ -14,7 +14,6 @@ import com.secretarrow.flap.automation.TaskOutcome
 import com.secretarrow.flap.core.notifications.NotifDeeplinks
 import com.secretarrow.flap.engine.FakeTaskConfigStore
 import com.secretarrow.flap.engine.NetworkMonitor
-import com.secretarrow.flap.testing.FakeWalletRepository
 import com.secretarrow.flap.testing.MainDispatcherRule
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -41,7 +40,6 @@ class AssistantEngineTest {
     private lateinit var provider: FakeAiProvider
     private lateinit var scheduler: FakeAssistantScheduler
     private lateinit var engine: AssistantEngine
-    private lateinit var wallet: FakeWalletRepository
     private lateinit var monitor: NetworkMonitor
 
     /** Counts executions of the fake read-only and write tools. */
@@ -52,7 +50,6 @@ class AssistantEngineTest {
     fun setUp() {
         provider = FakeAiProvider()
         scheduler = FakeAssistantScheduler()
-        wallet = FakeWalletRepository()
         monitor = newTestNetworkMonitor(healthyNetwork())
         readOnlyRuns = 0
         writeRuns = 0
@@ -100,7 +97,6 @@ class AssistantEngineTest {
             AssistantEngine(
                 provider = provider,
                 tools = setOf(readOnlyTool, writeTool),
-                walletRepository = wallet,
                 networkMonitor = monitor,
                 configStore = FakeTaskConfigStore(),
             )
@@ -311,7 +307,6 @@ class AssistantEngineTest {
                 AssistantEngine(
                     provider = provider,
                     tools = setOf(navigate),
-                    walletRepository = wallet,
                     networkMonitor = monitor,
                     configStore = FakeTaskConfigStore(),
                 )
@@ -373,7 +368,6 @@ class AssistantEngineRealToolTest {
                 AssistantEngine(
                     provider = provider,
                     tools = setOf(TaskRunNowTool(scheduler)),
-                    walletRepository = FakeWalletRepository(),
                     networkMonitor = newTestNetworkMonitor(healthyNetwork()),
                     configStore = FakeTaskConfigStore(),
                 )

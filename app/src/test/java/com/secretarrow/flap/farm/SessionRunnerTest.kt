@@ -324,7 +324,6 @@ class SessionRunnerTest {
                 mailbox = FakeMailboxClient(),
                 oracle = FakeCapacityOracle(),
                 balanceProvider = balance,
-                walletRepository = FakeFarmWalletRepository(),
                 io = Dispatchers.Unconfined,
             )
         val runner = SessionRunner(mesh, guard, spendLock, sessionDao, transactionDao, voucherDao, Dispatchers.Unconfined)

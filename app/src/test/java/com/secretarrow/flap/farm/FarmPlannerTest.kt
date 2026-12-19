@@ -1,6 +1,5 @@
 package com.secretarrow.flap.farm
 
-import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.engine.FakeBalanceProvider
 import com.secretarrow.flap.engine.farm.CapacityOracle
 import com.secretarrow.flap.engine.farm.FarmMath
@@ -48,39 +47,6 @@ class FakeCapacityOracle : CapacityOracle {
     }
 }
 
-/** Minimal [WalletRepository] stand-in — the planner only holds the seam. */
-class FakeFarmWalletRepository : WalletRepository {
-    override val accounts = kotlinx.coroutines.flow.MutableStateFlow<List<com.secretarrow.flap.core.data.model.WalletAccount>>(emptyList())
-    override val activeAccount = kotlinx.coroutines.flow.MutableStateFlow<com.secretarrow.flap.core.data.model.WalletAccount?>(null)
-
-    override suspend fun createWallet(
-        name: String,
-        words: Int,
-    ): com.secretarrow.flap.core.data.model.WalletAccount = error("not needed")
-
-    override suspend fun importWallet(
-        name: String,
-        mnemonic: String,
-    ): com.secretarrow.flap.core.data.model.WalletAccount = error("not needed")
-
-    override suspend fun setActive(id: String) = Unit
-
-    override suspend fun delete(id: String) = Unit
-
-    override suspend fun rename(
-        id: String,
-        name: String,
-    ) = Unit
-
-    override suspend fun walletCount(): Int = 0
-
-    override suspend fun revealMnemonic(id: String): String = error("not needed")
-
-    override suspend fun refreshBalance(id: String): com.secretarrow.flap.core.data.model.WalletAccount = error("not needed")
-
-    override suspend fun getAccount(id: String): com.secretarrow.flap.core.data.model.WalletAccount? = null
-}
-
 /**
  * [FarmPlanner] coverage: mailbox gate filters (minEscrow ≤ 0.5,
  * maxDuration ≥ 1200), fit filter + `need` ascending order, shots math, and
@@ -103,7 +69,6 @@ class FarmPlannerTest {
                 mailbox = mailbox,
                 oracle = oracle,
                 balanceProvider = balance,
-                walletRepository = FakeFarmWalletRepository(),
                 io = Dispatchers.Unconfined,
             )
         balance.balance = 10.0
