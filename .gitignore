@@ -12,7 +12,9 @@ captures/
 *.iml
 .DS_Store
 
-# Signing material stays in signing/ (password-protected zip), never raw keystores
+# Signing material must never be committed — the release keystore lives in
+# GitHub Secrets (KEYSTORE_BASE64) and is unpacked inside CI only.
+signing/
 *.jks
 *.keystore
 

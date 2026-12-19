@@ -2,7 +2,8 @@ name: android-e2e
 
 on:
   push:
-    branches: [main]
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:
