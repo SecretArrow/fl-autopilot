@@ -15,7 +15,10 @@ interface AiTextVerifier {
      *   (AI off, no key, timeout, malformed reply). Null means "no opinion",
      *   never "similar".
      */
-    suspend fun assessSimilarity(a: String, b: String): SimilarityVerdict?
+    suspend fun assessSimilarity(
+        a: String,
+        b: String,
+    ): SimilarityVerdict?
 }
 
 /** One AI similarity judgment. */

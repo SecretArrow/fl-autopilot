@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
-/**
+/*
  * Separate Room database for the OpenRouter AI integration (keys, request
  * history). Kept apart from [FlDatabase] so the AI subsystem can evolve its
  * schema without touching the wallet/automation migration path. The DI
@@ -40,12 +40,19 @@ data class AiKeyEntity(
     val usageJson: String,
     val createdAtEpochMs: Long,
 ) {
-    override fun equals(other: Any?): Boolean = other is AiKeyEntity && other.id == id &&
-        other.label == label && other.encryptedKeyBlob.contentEquals(encryptedKeyBlob) &&
-        other.enabled == enabled && other.priority == priority && other.preferred == preferred &&
-        other.status == status && other.lastCheckedEpochMs == lastCheckedEpochMs &&
-        other.cooldownUntilEpochMs == cooldownUntilEpochMs && other.usageJson == usageJson &&
-        other.createdAtEpochMs == createdAtEpochMs
+    override fun equals(other: Any?): Boolean =
+        other is AiKeyEntity &&
+            other.id == id &&
+            other.label == label &&
+            other.encryptedKeyBlob.contentEquals(encryptedKeyBlob) &&
+            other.enabled == enabled &&
+            other.priority == priority &&
+            other.preferred == preferred &&
+            other.status == status &&
+            other.lastCheckedEpochMs == lastCheckedEpochMs &&
+            other.cooldownUntilEpochMs == cooldownUntilEpochMs &&
+            other.usageJson == usageJson &&
+            other.createdAtEpochMs == createdAtEpochMs
 
     override fun hashCode(): Int = id.hashCode() * 31 + encryptedKeyBlob.contentHashCode()
 }

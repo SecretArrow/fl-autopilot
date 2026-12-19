@@ -98,8 +98,11 @@ class PromptForgeTest {
 
         // Strip the trailing focus line → identical brief body.
         fun body(p: com.secretarrow.flap.engine.prompt.ForgedPrompt) =
-            p.text.substringBefore("Turn 1 focus:").substringBefore("Turn 2 focus:")
-                .substringBefore("Turn 3 focus:").substringBefore("Turn 4 focus:")
+            p.text
+                .substringBefore("Turn 1 focus:")
+                .substringBefore("Turn 2 focus:")
+                .substringBefore("Turn 3 focus:")
+                .substringBefore("Turn 4 focus:")
         assertEquals(body(base1), body(base2))
         assertEquals(body(base2), body(base3))
         assertEquals(body(base3), body(base4))
@@ -112,16 +115,18 @@ class PromptForgeTest {
     }
 
     @Test
-    fun `estimateTokens is a chars-based estimate`() = runTest {
-        assertEquals(0, forge.estimateTokens("abc")) // 3/5.34 → 0
-        assertEquals(187, forge.estimateTokens("x".repeat(1000)))
-    }
+    fun `estimateTokens is a chars-based estimate`() =
+        runTest {
+            assertEquals(0, forge.estimateTokens("abc")) // 3/5.34 → 0
+            assertEquals(187, forge.estimateTokens("x".repeat(1000)))
+        }
 
     @Test
     fun `forgeUntilUnique without AI returns a valid prompt`() =
         runTest {
             val ledger =
-                com.secretarrow.flap.engine.prompt.PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined)
+                com.secretarrow.flap.engine.prompt
+                    .PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined)
             val p = forge.forgeUntilUnique(ForgeRequest(targetChars = 260, purpose = ForgePurpose.SINGLE_SESSION), ledger = ledger)
             assertTrue(p.text.length in 200..320)
         }

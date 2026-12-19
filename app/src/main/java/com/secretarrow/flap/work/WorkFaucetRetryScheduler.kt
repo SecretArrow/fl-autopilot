@@ -59,7 +59,10 @@ class WorkFaucetRetryScheduler
             enqueue(delayMs, "faucet_reconcile_check")
         }
 
-        private fun enqueue(delayMs: Long, name: String) {
+        private fun enqueue(
+            delayMs: Long,
+            name: String,
+        ) {
             // Best-effort: WorkManager is initialized on demand; a crash here
             // must never take the faucet flow down with it.
             runCatching {

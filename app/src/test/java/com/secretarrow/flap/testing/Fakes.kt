@@ -24,14 +24,15 @@ const val TEST_MNEMONIC_12: String = "absurd avoid scissors anxiety gather lotte
 /** A fixed SS58-format-42-looking address for tests. */
 const val TEST_ADDRESS: String = "5GrwvaJSiuBh7mPWvNfX6HmA2VrL9GHvTaQWJ3Ltm6D5U8Qv"
 
-fun testCoreVersion() = CoreVersion(
-    version = "test",
-    network = "flop_testnet",
-    chain = "FLOP Testnet",
-    ss58Format = 42,
-    tokenSymbol = "FLOP",
-    tokenDecimals = 18,
-)
+fun testCoreVersion() =
+    CoreVersion(
+        version = "test",
+        network = "flop_testnet",
+        chain = "FLOP Testnet",
+        ss58Format = 42,
+        tokenSymbol = "FLOP",
+        tokenDecimals = 18,
+    )
 
 fun testBalance(
     free: String = "10",
@@ -43,33 +44,35 @@ fun testBalance(
     nonce = 0,
 )
 
-fun testFaucetChainInfo() = FaucetChainInfo(
-    network = "testnet",
-    chain = "FLOP Testnet",
-    genesisHash = "0x" + "00".repeat(32),
-    ss58Format = 42,
-    decimals = 18,
-    tokenSymbol = "FLOP",
-    rpc = "https://testnet.flop.network",
-)
+fun testFaucetChainInfo() =
+    FaucetChainInfo(
+        network = "testnet",
+        chain = "FLOP Testnet",
+        genesisHash = "0x" + "00".repeat(32),
+        ss58Format = 42,
+        decimals = 18,
+        tokenSymbol = "FLOP",
+        rpc = "https://testnet.flop.network",
+    )
 
-fun testFaucetStatusSnapshot() = FaucetStatusSnapshot(
-    status = "running",
-    funded = true,
-    balanceFlop = 1_000_000,
-    minBalanceFlop = 100,
-    dailyCapLimitFlop = 10,
-    dailyCapUsedFlop = 0,
-    dailyCapRemainingFlop = 10,
-    grantFlop = 10,
-    refillFlop = 10,
-    rolling24hCapFlop = 10,
-    minimumRefillSpendFlop = 0.5,
-    cooldownSeconds = 86_400,
-    pendingGrants = 0,
-    chatStarterAvailable = true,
-    asOfEpochMs = 0,
-)
+fun testFaucetStatusSnapshot() =
+    FaucetStatusSnapshot(
+        status = "running",
+        funded = true,
+        balanceFlop = 1_000_000,
+        minBalanceFlop = 100,
+        dailyCapLimitFlop = 10,
+        dailyCapUsedFlop = 0,
+        dailyCapRemainingFlop = 10,
+        grantFlop = 10,
+        refillFlop = 10,
+        rolling24hCapFlop = 10,
+        minimumRefillSpendFlop = 0.5,
+        cooldownSeconds = 86_400,
+        pendingGrants = 0,
+        chatStarterAvailable = true,
+        asOfEpochMs = 0,
+    )
 
 fun testWalletAccount(
     id: String = "wallet-1",

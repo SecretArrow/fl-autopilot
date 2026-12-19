@@ -10,7 +10,11 @@ import org.junit.Test
 /** Multi-node failover: a dead primary endpoint must never stop the client. */
 class SubstrateRpcFailoverTest {
     private fun ok(body: String = """{"result":"FLOP Testnet"}""") =
-        MockResponse.Builder().code(200).body(body).build()
+        MockResponse
+            .Builder()
+            .code(200)
+            .body(body)
+            .build()
 
     @Test
     fun `fails over to the secondary endpoint when the primary returns HTTP errors`() {
@@ -18,7 +22,13 @@ class SubstrateRpcFailoverTest {
         val alive = MockWebServer()
         dead.start()
         alive.start()
-        dead.enqueue(MockResponse.Builder().code(502).body("bad gateway").build())
+        dead.enqueue(
+            MockResponse
+                .Builder()
+                .code(502)
+                .body("bad gateway")
+                .build(),
+        )
         alive.enqueue(ok())
         try {
             val rpc =
@@ -68,7 +78,13 @@ class SubstrateRpcFailoverTest {
         val alive = MockWebServer()
         dead.start()
         alive.start()
-        dead.enqueue(MockResponse.Builder().code(500).body("boom").build())
+        dead.enqueue(
+            MockResponse
+                .Builder()
+                .code(500)
+                .body("boom")
+                .build(),
+        )
         alive.enqueue(ok())
         try {
             val failures = mutableListOf<String>()

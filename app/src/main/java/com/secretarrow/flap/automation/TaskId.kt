@@ -128,12 +128,13 @@ object AutomationDefaults {
             maxDailyOperations = if (spending) 4 else 96,
             maxDailySpendFlop = if (spending) 2.0 else 0.0,
             minReserveFlop = if (spending) 1.0 else 0.0,
-            priority = when (category) {
-                TaskCategory.RECOVERY, TaskCategory.PAYMENT -> 8
-                TaskCategory.FAUCET, TaskCategory.REFILL -> 7
-                TaskCategory.COMPUTE -> 6
-                else -> 5
-            },
+            priority =
+                when (category) {
+                    TaskCategory.RECOVERY, TaskCategory.PAYMENT -> 8
+                    TaskCategory.FAUCET, TaskCategory.REFILL -> 7
+                    TaskCategory.COMPUTE -> 6
+                    else -> 5
+                },
         )
 }
 

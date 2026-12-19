@@ -147,8 +147,7 @@ class KeystoreVault
                 generator.generateKey()
             }
 
-        private fun randomAesKey(): SecretKey =
-            KeyGenerator.getInstance("AES").apply { init(256, SecureRandom()) }.generateKey()
+        private fun randomAesKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256, SecureRandom()) }.generateKey()
 
         companion object {
             private const val PROVIDER = "AndroidKeyStore"

@@ -81,7 +81,8 @@ class WalletViewModel
             ) { busy, fresh, revealed, message, backupPair ->
                 Pane(busy, fresh, revealed, message, backupPair.first, backupPair.second)
             }.stateIn(
-                viewModelScope, SharingStarted.WhileSubscribed(5_000),
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
                 Pane(false, null, null, null, emptyList(), null),
             )
 

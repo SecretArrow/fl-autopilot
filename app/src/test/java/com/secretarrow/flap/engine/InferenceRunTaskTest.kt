@@ -48,8 +48,19 @@ class InferenceRunTaskTest {
         guard = SpendingGuard(balance, sessionDao, transactionDao, settings, Dispatchers.Unconfined)
         task =
             InferenceRunTask(
-                mesh, selector, guard, sessionDao, transactionDao, settings, notifier, configStore,
-                PromptForge(com.secretarrow.flap.prompt.FakeAiTextVerifier()), PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined),
+                mesh,
+                selector,
+                guard,
+                sessionDao,
+                transactionDao,
+                settings,
+                notifier,
+                configStore,
+                PromptForge(
+                    com.secretarrow.flap.prompt
+                        .FakeAiTextVerifier(),
+                ),
+                PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined),
                 Dispatchers.Unconfined,
             )
         balance.balance = 10.0
@@ -57,8 +68,7 @@ class InferenceRunTaskTest {
         mesh.buyResults.add(MeshSessionResult(code = 200, ok = true, body = "{}"))
     }
 
-    private fun context(address: String? = TEST_ADDRESS): TaskContext =
-        TaskContext(walletAddress = address, spendLock = FakeSpendLock(), now = { 1_000_000L })
+    private fun context(address: String? = TEST_ADDRESS): TaskContext = TaskContext(walletAddress = address, spendLock = FakeSpendLock(), now = { 1_000_000L })
 
     @Test
     fun `skips without a wallet`() =
@@ -130,14 +140,20 @@ class InferenceRunTaskTest {
             assertTrue(outcome.mutated)
 
             // Session row: PENDING with the escrow and prompt metadata.
-            val session = sessionDao.rows.value.single().toModel()
+            val session =
+                sessionDao.rows.value
+                    .single()
+                    .toModel()
             assertEquals(SessionStatus.PENDING, session.status)
             assertEquals("offer-1", session.offerId)
             assertEquals(0.4, session.escrowFlop, 1e-9)
             assertTrue(session.promptChars >= 200)
 
             // Outbound escrow transaction referencing the offer.
-            val tx = transactionDao.rows.value.single().toModel()
+            val tx =
+                transactionDao.rows.value
+                    .single()
+                    .toModel()
             assertEquals(TxKind.SESSION_ESCROW, tx.kind)
             assertEquals(Direction.OUTBOUND, tx.direction)
             assertEquals(0.4, tx.amountFlop, 1e-9)

@@ -41,28 +41,29 @@ class FaucetClaimTask
         private val claimExecutor: FaucetClaimExecutor,
         private val configStore: TaskConfigStore,
     ) : AutomationTask {
-    override val taskId: TaskId = TaskId.FAUCET_CLAIM
+        override val taskId: TaskId = TaskId.FAUCET_CLAIM
 
-    override suspend fun execute(context: TaskContext): TaskOutcome {
-        // Single permanent wallet: the active account IS the claim account.
-        val account = walletRepository.activeAccount.first()
-            ?: return TaskOutcome.Skipped("no wallet")
-        return when (val result = claimExecutor.executeAutoClaim(account.id, context.spendLock, context.now)) {
-            is ClaimExecution.Ineligible -> {
-                // Pin the next run to the blocker's own window so the schedule
-                // wakes exactly when claiming can work again.
-                result.eligibility.nextEligibleAtEpochMs?.let { next ->
-                    configStore.updateState(taskId) { it.copy(nextRunAtEpochMs = next) }
+        override suspend fun execute(context: TaskContext): TaskOutcome {
+            // Single permanent wallet: the active account IS the claim account.
+            val account =
+                walletRepository.activeAccount.first()
+                    ?: return TaskOutcome.Skipped("no wallet")
+            return when (val result = claimExecutor.executeAutoClaim(account.id, context.spendLock, context.now)) {
+                is ClaimExecution.Ineligible -> {
+                    // Pin the next run to the blocker's own window so the schedule
+                    // wakes exactly when claiming can work again.
+                    result.eligibility.nextEligibleAtEpochMs?.let { next ->
+                        configStore.updateState(taskId) { it.copy(nextRunAtEpochMs = next) }
+                    }
+                    TaskOutcome.Skipped(result.eligibility.reason)
                 }
-                TaskOutcome.Skipped(result.eligibility.reason)
+                is ClaimExecution.Granted ->
+                    TaskOutcome.Ok("granted ${formatAmount(result.amountFlop)} FLOP", spentFlop = 0.0, mutated = true)
+                is ClaimExecution.Refused -> TaskOutcome.Skipped(result.reason)
+                is ClaimExecution.RequiresWeb -> TaskOutcome.Skipped("web faucet required — open the web faucet")
+                is ClaimExecution.Pending ->
+                    TaskOutcome.Ok("claim pending — receipt held for reconciliation", spentFlop = 0.0, mutated = false)
+                is ClaimExecution.Failed -> TaskOutcome.Error(result.message, terminal = result.terminal)
             }
-            is ClaimExecution.Granted ->
-                TaskOutcome.Ok("granted ${formatAmount(result.amountFlop)} FLOP", spentFlop = 0.0, mutated = true)
-            is ClaimExecution.Refused -> TaskOutcome.Skipped(result.reason)
-            is ClaimExecution.RequiresWeb -> TaskOutcome.Skipped("web faucet required — open the web faucet")
-            is ClaimExecution.Pending ->
-                TaskOutcome.Ok("claim pending — receipt held for reconciliation", spentFlop = 0.0, mutated = false)
-            is ClaimExecution.Failed -> TaskOutcome.Error(result.message, terminal = result.terminal)
         }
     }
-}

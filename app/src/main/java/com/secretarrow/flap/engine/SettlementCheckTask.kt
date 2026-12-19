@@ -130,8 +130,9 @@ class SettlementCheckTask
 
             val remaining = candidates.size - 1
             return TaskOutcome.Ok(
-                message = "session settled, voucher +$delta FLOP" +
-                    (if (remaining > 0) " ($remaining still unsettled)" else ""),
+                message =
+                    "session settled, voucher +$delta FLOP" +
+                        (if (remaining > 0) " ($remaining still unsettled)" else ""),
                 mutated = true,
             )
         }

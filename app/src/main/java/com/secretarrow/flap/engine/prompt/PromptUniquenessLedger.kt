@@ -15,7 +15,9 @@ sealed interface UniquenessResult {
     data object FirstSeen : UniquenessResult
 
     /** Exact same text was already sent (SHA-256 hit) — regenerate. */
-    data class Duplicate(val firstSeenAtEpochMs: Long) : UniquenessResult
+    data class Duplicate(
+        val firstSeenAtEpochMs: Long,
+    ) : UniquenessResult
 
     /**
      * Different text but the same structural signature was already used
@@ -134,14 +136,14 @@ class PromptUniquenessLedger
             }
         }
 
-    private companion object {
-        const val RECENT_TEXT_RING = 20
+        private companion object {
+            const val RECENT_TEXT_RING = 20
 
-        const val PRUNE_INTERVAL = 256L
+            const val PRUNE_INTERVAL = 256L
 
-        const val PRUNE_KEEP_NEWEST = 10_000
+            const val PRUNE_KEEP_NEWEST = 10_000
+        }
     }
-}
 
 /** SHA-256 of [text] as lowercase hex. */
 internal fun sha256Hex(text: String): String {

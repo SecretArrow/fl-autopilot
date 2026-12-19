@@ -43,7 +43,13 @@ class ChatCompletionServiceTest {
         dataStore = TestDataStores.preferenceDataStore()
         settingsStore = AiSettingsStore(dataStore)
         catalog = AiModelCatalog(api, dataStore, settingsStore) { now }
-        keyManager = AiKeyManager(keyDao, com.secretarrow.flap.testing.FakeCryptoVault(), api) { now }
+        keyManager =
+            AiKeyManager(
+                keyDao,
+                com.secretarrow.flap.testing
+                    .FakeCryptoVault(),
+                api,
+            ) { now }
         service = ChatCompletionService(api, keyManager, catalog, settingsStore, requestDao, notifier) { now }
         // Populate the DataStore catalog cache (the service resolves against it).
         kotlinx.coroutines.runBlocking { catalog.refresh() }
@@ -77,7 +83,11 @@ class ChatCompletionServiceTest {
             assertEquals(34, completion.tokensOut)
             assertEquals(0.0, completion.costUsd, 0.0)
             assertEquals(1, requestDao.rows.value.size)
-            assertTrue(requestDao.rows.value.single().success)
+            assertTrue(
+                requestDao.rows.value
+                    .single()
+                    .success,
+            )
             // Key usage aggregated.
             assertEquals(1, keyManager.getKey(keyManager.allKeys().single().id)!!.usage.requests)
         }
@@ -280,4 +290,4 @@ class ChatCompletionServiceTest {
             assertEquals(0.2, call.temperature!!, 1e-9)
             assertEquals(512L, call.maxTokens!!)
         }
-    }
+}

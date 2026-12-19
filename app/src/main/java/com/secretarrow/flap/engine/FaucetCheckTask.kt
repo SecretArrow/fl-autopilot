@@ -28,28 +28,28 @@ class FaucetCheckTask
     constructor(
         private val faucetRepository: FaucetRepository,
     ) : AutomationTask {
-    override val taskId: TaskId = TaskId.FAUCET_CHECK
+        override val taskId: TaskId = TaskId.FAUCET_CHECK
 
-    override suspend fun execute(context: TaskContext): TaskOutcome =
-        try {
-            // Endpoint identity first: a mismatch poisons every faucet task.
-            val chain = faucetRepository.faucetChainInfo()
-            if (chain.network != NETWORK_TESTNET || !chain.genesisHash.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)) {
-                return TaskOutcome.Error(
-                    "Faucet chain identity mismatch (network=${chain.network}, genesis=${chain.genesisHash})",
-                    terminal = true,
-                )
+        override suspend fun execute(context: TaskContext): TaskOutcome =
+            try {
+                // Endpoint identity first: a mismatch poisons every faucet task.
+                val chain = faucetRepository.faucetChainInfo()
+                if (chain.network != NETWORK_TESTNET || !chain.genesisHash.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)) {
+                    return TaskOutcome.Error(
+                        "Faucet chain identity mismatch (network=${chain.network}, genesis=${chain.genesisHash})",
+                        terminal = true,
+                    )
+                }
+                val snapshot = faucetRepository.refreshStatus()
+                val pools = snapshot.ordinaryStarterPool?.remainingFlop ?: snapshot.balanceFlop
+                TaskOutcome.Ok("faucet status refreshed (pools $pools FLOP, cooldown ${snapshot.cooldownSeconds}s)")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                TaskOutcome.Error(e.message ?: e.javaClass.simpleName, terminal = false)
             }
-            val snapshot = faucetRepository.refreshStatus()
-            val pools = snapshot.ordinaryStarterPool?.remainingFlop ?: snapshot.balanceFlop
-            TaskOutcome.Ok("faucet status refreshed (pools $pools FLOP, cooldown ${snapshot.cooldownSeconds}s)")
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            TaskOutcome.Error(e.message ?: e.javaClass.simpleName, terminal = false)
-        }
 
-    private companion object {
-        const val NETWORK_TESTNET = "testnet"
+        private companion object {
+            const val NETWORK_TESTNET = "testnet"
+        }
     }
-}

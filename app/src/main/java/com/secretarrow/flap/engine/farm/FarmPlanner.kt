@@ -47,112 +47,112 @@ class FarmPlanner
         private val walletRepository: WalletRepository,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) {
-    private val planFlow = MutableStateFlow(emptyPlan())
+        private val planFlow = MutableStateFlow(emptyPlan())
 
-    /** The latest plan (zero shots + empty candidates until the first [refresh]). */
-    val plan: StateFlow<FarmPlan> = planFlow.asStateFlow()
+        /** The latest plan (zero shots + empty candidates until the first [refresh]). */
+        val plan: StateFlow<FarmPlan> = planFlow.asStateFlow()
 
-    /**
-     * Recomputes the plan for [address] and publishes it. Honest failure
-     * modes, in order:
-     *  - no/blank address → a zero plan with an empty candidate list;
-     *  - balance read fails → a zero plan (never a guessed balance);
-     *  - mailbox fetch fails → a plan with the balance/shots only
-     *    (`candidates` empty — the dashboard sees no fitting miner);
-     *  - capacity read fails for a miner → that miner is skipped (null), the
-     *    others still plan;
-     *  - miners failing only the fit rule stay listed with `fits=false`
-     *    (visible for the dashboard, exactly like the playbook's
-     *    `fit4_out.json` rows).
-     */
-    suspend fun refresh(address: String?): FarmPlan =
-        withContext(io) {
-            if (address.isNullOrBlank()) {
-                planFlow.value = emptyPlan()
-                return@withContext planFlow.value
-            }
-
-            val balance =
-                try {
-                    balanceProvider.freeFlop(address)
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
+        /**
+         * Recomputes the plan for [address] and publishes it. Honest failure
+         * modes, in order:
+         *  - no/blank address → a zero plan with an empty candidate list;
+         *  - balance read fails → a zero plan (never a guessed balance);
+         *  - mailbox fetch fails → a plan with the balance/shots only
+         *    (`candidates` empty — the dashboard sees no fitting miner);
+         *  - capacity read fails for a miner → that miner is skipped (null), the
+         *    others still plan;
+         *  - miners failing only the fit rule stay listed with `fits=false`
+         *    (visible for the dashboard, exactly like the playbook's
+         *    `fit4_out.json` rows).
+         */
+        suspend fun refresh(address: String?): FarmPlan =
+            withContext(io) {
+                if (address.isNullOrBlank()) {
                     planFlow.value = emptyPlan()
                     return@withContext planFlow.value
                 }
 
-            val offers =
-                try {
-                    mailbox.fetchOffers(FarmMath.QWEN3_14B_MODEL_HASH)
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    emptyList()
-                }
-            val endpoints = mailbox.minerEndpoints()
+                val balance =
+                    try {
+                        balanceProvider.freeFlop(address)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        planFlow.value = emptyPlan()
+                        return@withContext planFlow.value
+                    }
 
-            val candidates =
-                offers
-                    .asSequence()
-                    .filter { it.miner.isNotBlank() }
-                    // Playbook mailbox gates (FarmMath constants).
-                    .filter { it.minEscrowFlop <= FarmMath.MAX_MIN_ESCROW_FLOP }
-                    .filter { it.maxDurationSec >= FarmMath.MIN_MAX_DURATION }
-                    .groupBy { it.miner }
-                    .mapNotNull { (miner, minerOffers) -> buildCandidate(miner, minerOffers, endpoints[miner]) }
-                    .sortedWith(compareBy({ !it.fits }, { it.need }))
-                    .take(MAX_CANDIDATES)
-                    .toList()
+                val offers =
+                    try {
+                        mailbox.fetchOffers(FarmMath.QWEN3_14B_MODEL_HASH)
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        emptyList()
+                    }
+                val endpoints = mailbox.minerEndpoints()
 
-            val next =
-                FarmPlan(
-                    shots = FarmMath.shotsFor(balance),
-                    balanceFlop = balance,
-                    candidates = candidates,
-                    computedAtEpochMs = System.currentTimeMillis(),
+                val candidates =
+                    offers
+                        .asSequence()
+                        .filter { it.miner.isNotBlank() }
+                        // Playbook mailbox gates (FarmMath constants).
+                        .filter { it.minEscrowFlop <= FarmMath.MAX_MIN_ESCROW_FLOP }
+                        .filter { it.maxDurationSec >= FarmMath.MIN_MAX_DURATION }
+                        .groupBy { it.miner }
+                        .mapNotNull { (miner, minerOffers) -> buildCandidate(miner, minerOffers, endpoints[miner]) }
+                        .sortedWith(compareBy({ !it.fits }, { it.need }))
+                        .take(MAX_CANDIDATES)
+                        .toList()
+
+                val next =
+                    FarmPlan(
+                        shots = FarmMath.shotsFor(balance),
+                        balanceFlop = balance,
+                        candidates = candidates,
+                        computedAtEpochMs = System.currentTimeMillis(),
+                    )
+                planFlow.value = next
+                next
+            }
+
+        /**
+         * One candidate from a miner's gate-passing offers: takes the largest
+         * maxDuration among them (most headroom for the 4 turns + close), reads
+         * the live capacity snapshot, and computes the playbook `need`/`fit`.
+         * Null when the capacity read fails (miner skipped honestly).
+         */
+        private suspend fun buildCandidate(
+            miner: String,
+            offers: List<MailboxOffer>,
+            endpoint: String?,
+        ): FarmCandidate? {
+            val snapshot = oracle.snapshot(miner) ?: return null
+            val dur = offers.maxOf { it.maxDurationSec }
+            val rate = snapshot.rate
+            val need = FarmMath.needBlocks(FarmMath.GN_PER_SESSION, rate)
+            val fits =
+                FarmMath.fits(
+                    free = snapshot.free,
+                    rate = rate,
+                    need = need,
+                    maxDuration = dur,
                 )
-            planFlow.value = next
-            next
+            return FarmCandidate(
+                miner = miner,
+                endpoint = endpoint ?: "",
+                offerId = offers.first().nonce.ifBlank { offers.first().minerSignature.ifBlank { miner } },
+                rate = rate,
+                free = snapshot.free,
+                need = need,
+                dur = dur,
+                fits = fits,
+                cap = snapshot.cap,
+            )
         }
 
-    /**
-     * One candidate from a miner's gate-passing offers: takes the largest
-     * maxDuration among them (most headroom for the 4 turns + close), reads
-     * the live capacity snapshot, and computes the playbook `need`/`fit`.
-     * Null when the capacity read fails (miner skipped honestly).
-     */
-    private suspend fun buildCandidate(
-        miner: String,
-        offers: List<MailboxOffer>,
-        endpoint: String?,
-    ): FarmCandidate? {
-        val snapshot = oracle.snapshot(miner) ?: return null
-        val dur = offers.maxOf { it.maxDurationSec }
-        val rate = snapshot.rate
-        val need = FarmMath.needBlocks(FarmMath.GN_PER_SESSION, rate)
-        val fits =
-            FarmMath.fits(
-                free = snapshot.free,
-                rate = rate,
-                need = need,
-                maxDuration = dur,
-            )
-        return FarmCandidate(
-            miner = miner,
-            endpoint = endpoint ?: "",
-            offerId = offers.first().nonce.ifBlank { offers.first().minerSignature.ifBlank { miner } },
-            rate = rate,
-            free = snapshot.free,
-            need = need,
-            dur = dur,
-            fits = fits,
-            cap = snapshot.cap,
-        )
-    }
+        private fun emptyPlan(): FarmPlan = FarmPlan(shots = 0, balanceFlop = 0.0, candidates = emptyList(), computedAtEpochMs = System.currentTimeMillis())
 
-    private fun emptyPlan(): FarmPlan = FarmPlan(shots = 0, balanceFlop = 0.0, candidates = emptyList(), computedAtEpochMs = System.currentTimeMillis())
-
-    private companion object {
-        /** Candidate cap (one plan feeds up to 20 shots; more is waste). */
-        const val MAX_CANDIDATES = 20
+        private companion object {
+            /** Candidate cap (one plan feeds up to 20 shots; more is waste). */
+            const val MAX_CANDIDATES = 20
+        }
     }
-}

@@ -10,9 +10,9 @@ import com.secretarrow.flap.core.notifications.NotifCategory
 import com.secretarrow.flap.core.notifications.NotifDeeplinks
 import com.secretarrow.flap.core.notifications.NotifIds
 import com.secretarrow.flap.core.notifications.Notifier
+import com.secretarrow.flap.di.IoDispatcher
 import com.secretarrow.flap.engine.RecoveryNetworkGate
 import com.secretarrow.flap.engine.prompt.PromptForge
-import com.secretarrow.flap.di.IoDispatcher
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
@@ -53,113 +53,115 @@ class FarmStrategyTask
         private val notifier: Notifier,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) : AutomationTask {
-    override val taskId: TaskId = TaskId.FARM_SESSION
+        override val taskId: TaskId = TaskId.FARM_SESSION
 
-    override suspend fun execute(ctx: TaskContext): TaskOutcome =
-        try {
-            withContext(io) { run(ctx) }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            TaskOutcome.Error("farm session failed: ${e.message ?: e.javaClass.simpleName}")
-        }
+        override suspend fun execute(ctx: TaskContext): TaskOutcome =
+            try {
+                withContext(io) { run(ctx) }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                TaskOutcome.Error("farm session failed: ${e.message ?: e.javaClass.simpleName}")
+            }
 
-    private suspend fun run(ctx: TaskContext): TaskOutcome {
-        // (a) Never farm while the device has no usable network.
-        networkGate.deferReason()?.let { return TaskOutcome.Skipped(it) }
+        private suspend fun run(ctx: TaskContext): TaskOutcome {
+            // (a) Never farm while the device has no usable network.
+            networkGate.deferReason()?.let { return TaskOutcome.Skipped(it) }
 
-        // (b) A wallet must exist.
-        val address = ctx.walletAddress ?: return TaskOutcome.Skipped("no wallet")
+            // (b) A wallet must exist.
+            val address = ctx.walletAddress ?: return TaskOutcome.Skipped("no wallet")
 
-        // (c) Live plan.
-        val plan = planner.refresh(address)
-        log(
-            level = "INFO",
-            message = "plan: ${plan.shots} shot(s), balance ${plan.balanceFlop} FLOP, " +
-                "${plan.candidates.size} candidate(s), ${plan.fittingCandidates.size} fitting",
-        )
-        if (plan.shots <= 0) return TaskOutcome.Skipped("balance ${plan.balanceFlop} FLOP affords no shots (need 3.2 FLOP per shot)")
-
-        // (d) Run ONE best fitting candidate.
-        val best = plan.fittingCandidates.firstOrNull()
-            ?: return TaskOutcome.Skipped(
-                if (plan.candidates.isEmpty()) "no mailbox offers passed the gates" else "no candidate fits capacity right now",
+            // (c) Live plan.
+            val plan = planner.refresh(address)
+            log(
+                level = "INFO",
+                message =
+                    "plan: ${plan.shots} shot(s), balance ${plan.balanceFlop} FLOP, " +
+                        "${plan.candidates.size} candidate(s), ${plan.fittingCandidates.size} fitting",
             )
-        val prompt = forgePrompt(ctx.now())
+            if (plan.shots <= 0) return TaskOutcome.Skipped("balance ${plan.balanceFlop} FLOP affords no shots (need 3.2 FLOP per shot)")
 
-        val result = runner.runOneSession(address, best, ChannelMode.MESH_GATEWAY, prompt)
-        log(level = result.status.name, message = "shot ${best.miner}: ${result.message}")
+            // (d) Run ONE best fitting candidate.
+            val best =
+                plan.fittingCandidates.firstOrNull()
+                    ?: return TaskOutcome.Skipped(
+                        if (plan.candidates.isEmpty()) "no mailbox offers passed the gates" else "no candidate fits capacity right now",
+                    )
+            val prompt = forgePrompt(ctx.now())
 
-        // (e) Notification + honest outcome mapping.
-        return when (result.status) {
-            FarmSessionStatus.SETTLED, FarmSessionStatus.TURNS_DONE, FarmSessionStatus.OPENED -> {
-                notify(
-                    title = "Farm session ${result.status.name.lowercase()}",
-                    text = result.message,
-                )
-                TaskOutcome.Ok(
-                    message = result.message,
-                    spentFlop = FarmMath.SESSION_COST_FLOP,
-                    mutated = true,
-                )
-            }
-            FarmSessionStatus.SKIPPED -> {
-                notify(
-                    title = "[FAIL] Farm session skipped",
-                    text = result.message,
-                )
-                TaskOutcome.Skipped(result.message)
-            }
-            FarmSessionStatus.FAILED -> {
-                notify(
-                    title = "[FAIL] Farm session failed",
-                    text = result.message,
-                )
-                TaskOutcome.Error(result.message)
+            val result = runner.runOneSession(address, best, ChannelMode.MESH_GATEWAY, prompt)
+            log(level = result.status.name, message = "shot ${best.miner}: ${result.message}")
+
+            // (e) Notification + honest outcome mapping.
+            return when (result.status) {
+                FarmSessionStatus.SETTLED, FarmSessionStatus.TURNS_DONE, FarmSessionStatus.OPENED -> {
+                    notify(
+                        title = "Farm session ${result.status.name.lowercase()}",
+                        text = result.message,
+                    )
+                    TaskOutcome.Ok(
+                        message = result.message,
+                        spentFlop = FarmMath.SESSION_COST_FLOP,
+                        mutated = true,
+                    )
+                }
+                FarmSessionStatus.SKIPPED -> {
+                    notify(
+                        title = "[FAIL] Farm session skipped",
+                        text = result.message,
+                    )
+                    TaskOutcome.Skipped(result.message)
+                }
+                FarmSessionStatus.FAILED -> {
+                    notify(
+                        title = "[FAIL] Farm session failed",
+                        text = result.message,
+                    )
+                    TaskOutcome.Error(result.message)
+                }
             }
         }
-    }
 
-    /**
-     * Forges one unique real-work prompt via the shared [PromptForge] (the
-     * multi-turn farm work-order brief, deterministic per session seed). The
-     * voucher formula is `min(paid, G_n × 2e-8)` with G_n growing in real
-     * completion tokens, so the prompt must ask for genuine work and be
-     * unique per session (repeats get cache-hit and near-zero tokens).
-     */
-    private fun forgePrompt(sessionSeed: Long): String =
-        promptForge
-            .forgeFarmPrompt(turnIndex = 1, sessionSeed = sessionSeed)
-            .text
+        /**
+         * Forges one unique real-work prompt via the shared [PromptForge] (the
+         * multi-turn farm work-order brief, deterministic per session seed). The
+         * voucher formula is `min(paid, G_n × 2e-8)` with G_n growing in real
+         * completion tokens, so the prompt must ask for genuine work and be
+         * unique per session (repeats get cache-hit and near-zero tokens).
+         */
+        private fun forgePrompt(sessionSeed: Long): String =
+            promptForge
+                .forgeFarmPrompt(turnIndex = 1, sessionSeed = sessionSeed)
+                .text
 
-    private suspend fun log(
-        level: String,
-        message: String,
-    ) {
-        logDao.insert(
-            AutomationLogEntity(
-                taskId = taskId.name,
-                level = level,
-                message = message,
-                atEpochMs = System.currentTimeMillis(),
-            ),
-        )
-    }
+        private suspend fun log(
+            level: String,
+            message: String,
+        ) {
+            logDao.insert(
+                AutomationLogEntity(
+                    taskId = taskId.name,
+                    level = level,
+                    message = message,
+                    atEpochMs = System.currentTimeMillis(),
+                ),
+            )
+        }
 
-    private fun notify(
-        title: String,
-        text: String,
-    ) {
-        notifier.post(
-            category = NotifCategory.COMPUTE_MINERS,
-            id = NotifIds.eventId(NotifCategory.COMPUTE_MINERS, FARM_SEQ),
-            title = title,
-            text = text,
-            deeplink = NotifDeeplinks.DASHBOARD,
-        )
-    }
+        private fun notify(
+            title: String,
+            text: String,
+        ) {
+            notifier.post(
+                category = NotifCategory.COMPUTE_MINERS,
+                id = NotifIds.eventId(NotifCategory.COMPUTE_MINERS, FARM_SEQ),
+                title = title,
+                text = text,
+                deeplink = NotifDeeplinks.DASHBOARD,
+            )
+        }
 
-    private companion object {
-        /** Stable notification slot for farm session events (COMPUTE_MINERS 1300 + 5). */
-        const val FARM_SEQ = 5
+        private companion object {
+            /** Stable notification slot for farm session events (COMPUTE_MINERS 1300 + 5). */
+            const val FARM_SEQ = 5
+        }
     }
-}

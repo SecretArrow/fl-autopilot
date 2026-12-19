@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 /**
  * DataStore-backed [TaskConfigStore]: one JSON blob per task config plus a
@@ -42,15 +41,19 @@ class TaskConfigStoreImpl
 
         override val states: Flow<Map<TaskId, TaskRuntime>> =
             stateDao.observeAll().map { rows ->
-                rows.mapNotNull { row ->
-                    runCatching { json.decodeFromString<TaskRuntime>(row.json) }
-                        .getOrNull()
-                        ?.takeIf { TaskId.entries.any { t -> t.name == it.taskId.name } }
-                        ?.let { it.taskId to it }
-                }.toMap()
+                rows
+                    .mapNotNull { row ->
+                        runCatching { json.decodeFromString<TaskRuntime>(row.json) }
+                            .getOrNull()
+                            ?.takeIf { TaskId.entries.any { t -> t.name == it.taskId.name } }
+                            ?.let { it.taskId to it }
+                    }.toMap()
             }
 
-        override suspend fun updateConfig(taskId: TaskId, transform: (TaskConfig) -> TaskConfig) {
+        override suspend fun updateConfig(
+            taskId: TaskId,
+            transform: (TaskConfig) -> TaskConfig,
+        ) {
             dataStore.edit { prefs ->
                 val key = stringPreferencesKey(configKey(taskId))
                 val current =
@@ -62,11 +65,20 @@ class TaskConfigStoreImpl
             }
         }
 
-        override suspend fun setEnabled(taskId: TaskId, enabled: Boolean) = updateConfig(taskId) { it.copy(enabled = enabled) }
+        override suspend fun setEnabled(
+            taskId: TaskId,
+            enabled: Boolean,
+        ) = updateConfig(taskId) { it.copy(enabled = enabled) }
 
-        override suspend fun setPaused(taskId: TaskId, paused: Boolean) = updateConfig(taskId) { it.copy(paused = paused) }
+        override suspend fun setPaused(
+            taskId: TaskId,
+            paused: Boolean,
+        ) = updateConfig(taskId) { it.copy(paused = paused) }
 
-        override suspend fun updateState(taskId: TaskId, transform: (TaskRuntime) -> TaskRuntime) {
+        override suspend fun updateState(
+            taskId: TaskId,
+            transform: (TaskRuntime) -> TaskRuntime,
+        ) {
             val current = stateDao.get(taskId.name)?.let { runCatching { json.decodeFromString<TaskRuntime>(it.json) }.getOrNull() }
             val next = transform(current ?: TaskRuntime(taskId))
             stateDao.upsert(AutomationStateEntity(taskId.name, json.encodeToString(next)))
@@ -89,9 +101,10 @@ class TaskConfigStoreImpl
 
         override suspend fun exportConfigJson(): String {
             val current = configsOnce()
-            val tasks = TaskId.entries.associate { task ->
-                task.name to (current[task] ?: AutomationDefaults.config(task))
-            }
+            val tasks =
+                TaskId.entries.associate { task ->
+                    task.name to (current[task] ?: AutomationDefaults.config(task))
+                }
             return json.encodeToString(ExportEnvelope(tasks = tasks))
         }
 
@@ -110,9 +123,7 @@ class TaskConfigStoreImpl
                 count
             }
 
-        private fun configsOnce(): Map<TaskId, TaskConfig> =
-            kotlinx.coroutines.runBlocking { configs.first() }
-
+        private fun configsOnce(): Map<TaskId, TaskConfig> = kotlinx.coroutines.runBlocking { configs.first() }
 
         companion object {
             private val MASTER_KEY = booleanPreferencesKey("automation_master_enabled")

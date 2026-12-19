@@ -1,7 +1,10 @@
 package com.secretarrow.flap.farm
 
 import com.secretarrow.flap.automation.SpendLock
+import com.secretarrow.flap.core.data.db.AutomationLogDao
 import com.secretarrow.flap.core.data.db.AutomationLogEntity
+import com.secretarrow.flap.core.notifications.NotifCategory
+import com.secretarrow.flap.core.notifications.Notifier
 import com.secretarrow.flap.engine.FakeBalanceProvider
 import com.secretarrow.flap.engine.FakeMeshApi
 import com.secretarrow.flap.engine.FakeSessionDao
@@ -10,6 +13,7 @@ import com.secretarrow.flap.engine.FakeTransactionDao
 import com.secretarrow.flap.engine.FakeVoucherDao
 import com.secretarrow.flap.engine.MeshSessionResult
 import com.secretarrow.flap.engine.MeshVoucherSummary
+import com.secretarrow.flap.engine.RecoveryNetworkGate
 import com.secretarrow.flap.engine.SpendingGuard
 import com.secretarrow.flap.engine.computeSettings
 import com.secretarrow.flap.engine.farm.ChannelMode
@@ -19,10 +23,6 @@ import com.secretarrow.flap.engine.farm.FarmPlanner
 import com.secretarrow.flap.engine.farm.FarmSessionStatus
 import com.secretarrow.flap.engine.farm.FarmStrategyTask
 import com.secretarrow.flap.engine.farm.SessionRunner
-import com.secretarrow.flap.core.data.db.AutomationLogDao
-import com.secretarrow.flap.core.notifications.NotifCategory
-import com.secretarrow.flap.core.notifications.Notifier
-import com.secretarrow.flap.engine.RecoveryNetworkGate
 import com.secretarrow.flap.testing.FakeSettingsRepository
 import com.secretarrow.flap.testing.TEST_ADDRESS
 import kotlinx.coroutines.Dispatchers
@@ -36,13 +36,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/**
+/*
  * New fakes for the farm task seams ONLY (network gate, log dao, notifier) —
  * the DAO/guard/mesh fakes are reused from engine/ComputeTestFakes.kt.
  */
 
 /** Presettable network deferral gate. */
-class FakeNetworkGate(var reason: String? = null) : RecoveryNetworkGate {
+class FakeNetworkGate(
+    var reason: String? = null,
+) : RecoveryNetworkGate {
     override fun deferReason(): String? = reason
 }
 
@@ -50,8 +52,7 @@ class FakeNetworkGate(var reason: String? = null) : RecoveryNetworkGate {
 class FakeAutomationLogDao : AutomationLogDao {
     val rows = MutableStateFlow<List<AutomationLogEntity>>(emptyList())
 
-    override fun observeRecent(limit: Int): Flow<List<AutomationLogEntity>> =
-        rows.map { list -> list.take(limit) }
+    override fun observeRecent(limit: Int): Flow<List<AutomationLogEntity>> = rows.map { list -> list.take(limit) }
 
     override suspend fun insert(entry: AutomationLogEntity): Long {
         val id = (rows.value.size + 1).toLong()
@@ -67,8 +68,10 @@ class FakeAutomationLogDao : AutomationLogDao {
 
     override suspend fun oksSince(since: Long): Int = rows.value.count { it.level == "OK" && it.atEpochMs >= since }
 
-    override fun observeForTask(taskId: String, limit: Int): Flow<List<AutomationLogEntity>> =
-        rows.map { list -> list.filter { it.taskId == taskId }.sortedByDescending { it.atEpochMs }.take(limit) }
+    override fun observeForTask(
+        taskId: String,
+        limit: Int,
+    ): Flow<List<AutomationLogEntity>> = rows.map { list -> list.filter { it.taskId == taskId }.sortedByDescending { it.atEpochMs }.take(limit) }
 }
 
 /** Recording notifier reused by name from engine tests (fresh copy here). */
@@ -117,6 +120,7 @@ class SessionRunnerTest {
     private val sessionDao = FakeSessionDao()
     private val transactionDao = FakeTransactionDao()
     private val voucherDao = FakeVoucherDao()
+
     // Farm shots plan 3.2 FLOP (escrow 0.5 + fee ~2.6) — the shared
     // computeSettings() fixture caps dailySpendBudgetFlop at 2.0, which the
     // guard would rightly refuse, so the farm suite raises it.
@@ -172,10 +176,25 @@ class SessionRunnerTest {
 
             // Session row + outbound escrow transaction recorded once.
             assertEquals(1, sessionDao.rows.value.size)
-            assertEquals("RUNNING", sessionDao.rows.value.single().status)
+            assertEquals(
+                "RUNNING",
+                sessionDao.rows.value
+                    .single()
+                    .status,
+            )
             assertEquals(1, transactionDao.rows.value.size)
-            assertEquals("SESSION_ESCROW", transactionDao.rows.value.single().kind)
-            assertEquals("OUTBOUND", transactionDao.rows.value.single().direction)
+            assertEquals(
+                "SESSION_ESCROW",
+                transactionDao.rows.value
+                    .single()
+                    .kind,
+            )
+            assertEquals(
+                "OUTBOUND",
+                transactionDao.rows.value
+                    .single()
+                    .direction,
+            )
         }
 
     @Test
@@ -189,8 +208,19 @@ class SessionRunnerTest {
 
             assertEquals(FarmSessionStatus.SETTLED, result.status)
             assertEquals(0.1501, result.voucherFlop, 1e-9)
-            assertEquals("SETTLED", sessionDao.rows.value.single().status)
-            assertEquals(0.1501, sessionDao.rows.value.single().voucherDeltaFlop ?: 0.0, 1e-9)
+            assertEquals(
+                "SETTLED",
+                sessionDao.rows.value
+                    .single()
+                    .status,
+            )
+            assertEquals(
+                0.1501,
+                sessionDao.rows.value
+                    .single()
+                    .voucherDeltaFlop ?: 0.0,
+                1e-9,
+            )
             assertEquals(1, voucherDao.rows.value.size)
         }
 
@@ -299,12 +329,21 @@ class SessionRunnerTest {
             )
         val runner = SessionRunner(mesh, guard, spendLock, sessionDao, transactionDao, voucherDao, Dispatchers.Unconfined)
         return FarmStrategyTask(
-            planner, runner,
-            com.secretarrow.flap.engine.prompt.PromptForge(com.secretarrow.flap.prompt.FakeAiTextVerifier()),
-            gate, logDao, notifier, Dispatchers.Unconfined,
+            planner,
+            runner,
+            com.secretarrow.flap.engine.prompt
+                .PromptForge(
+                    com.secretarrow.flap.prompt
+                        .FakeAiTextVerifier(),
+                ),
+            gate,
+            logDao,
+            notifier,
+            Dispatchers.Unconfined,
         )
     }
 
     private fun ctx(wallet: String? = TEST_ADDRESS): com.secretarrow.flap.automation.TaskContext =
-        com.secretarrow.flap.automation.TaskContext(walletAddress = wallet, spendLock = FakeSpendLock(), now = { 1_000_000L })
+        com.secretarrow.flap.automation
+            .TaskContext(walletAddress = wallet, spendLock = FakeSpendLock(), now = { 1_000_000L })
 }

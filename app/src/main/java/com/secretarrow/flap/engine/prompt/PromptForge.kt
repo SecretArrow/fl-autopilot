@@ -230,8 +230,9 @@ class PromptForge
                 }
                 usedDomains += domainIndex
                 val domain = PromptCorpus.domains[domainIndex]
-                val task = PromptCorpus.taskInstructions[random.nextInt(PromptCorpus.taskInstructions.size)]
-                    .replace("{d2}", PromptCorpus.domains[random.nextInt(PromptCorpus.domains.size)].name)
+                val task =
+                    PromptCorpus.taskInstructions[random.nextInt(PromptCorpus.taskInstructions.size)]
+                        .replace("{d2}", PromptCorpus.domains[random.nextInt(PromptCorpus.domains.size)].name)
                 val vocab = domain.vocabulary.shuffled(random)
                 val v1 = vocab[0]
                 val v2 = vocab[1 % vocab.size]
@@ -266,7 +267,10 @@ class PromptForge
 
             // Deliverables section from the corpus.
             sections.append("\nDELIVERABLES ACROSS THE BRIEF\n")
-            PromptCorpus.deliverables.shuffled(random).take(3).forEach { sections.append(it).append('\n') }
+            PromptCorpus.deliverables
+                .shuffled(random)
+                .take(3)
+                .forEach { sections.append(it).append('\n') }
 
             // Per-turn focus directive (varies by turnIndex, 1..4).
             sections.append('\n').append(turnFocusDirective(turnIndex)).append('\n')
@@ -281,8 +285,7 @@ class PromptForge
         }
 
         /** The turn-specific directive appended to the farm brief (turns are 1-based). */
-        fun turnFocusDirective(turnIndex: Int): String =
-            PromptCorpus.turnFocus[(turnIndex - 1).coerceIn(0, PromptCorpus.turnFocus.size - 1)]
+        fun turnFocusDirective(turnIndex: Int): String = PromptCorpus.turnFocus[(turnIndex - 1).coerceIn(0, PromptCorpus.turnFocus.size - 1)]
 
         /**
          * Chars-based token ESTIMATE: `length / 5.34`. Calibrated against the
@@ -392,7 +395,7 @@ class PromptForge
         /** "A12|B3|C7|D2|E11|F5|v3,v9" — the compact structural tuple. */
         private fun buildSignature(pick: LayerPick): String =
             "A${pick.domainIndex}|B${pick.taskIndex}|C${pick.constraintIndex}|D${pick.personaIndex}" +
-                        "|E${pick.modifierIndex}|F${pick.skeletonIndex}|v${pick.v1Index},v${pick.v2Index}"
+                "|E${pick.modifierIndex}|F${pick.skeletonIndex}|v${pick.v1Index},v${pick.v2Index}"
 
         /**
          * `reference: fp-<base36 epoch>-<8 rand chars>`. The epoch is drawn

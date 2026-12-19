@@ -2,7 +2,6 @@ package com.secretarrow.flap.prompt
 
 import com.secretarrow.flap.core.data.db.PromptDao
 import com.secretarrow.flap.core.data.db.PromptEntity
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** In-memory [PromptDao] for the prompt-package tests (no Room, no Android). */
@@ -26,8 +25,7 @@ class FakePromptDao : PromptDao {
 
     override suspend fun countBySignature(signature: String): Int = rows.value.count { it.structuralSignature == signature }
 
-    override suspend fun newest(limit: Int): List<PromptEntity> =
-        rows.value.sortedByDescending { it.firstSentAtEpochMs }.take(limit)
+    override suspend fun newest(limit: Int): List<PromptEntity> = rows.value.sortedByDescending { it.firstSentAtEpochMs }.take(limit)
 
     override suspend fun count(): Int = rows.value.size
 

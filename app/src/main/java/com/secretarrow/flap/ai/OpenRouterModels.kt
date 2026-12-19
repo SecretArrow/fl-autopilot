@@ -2,7 +2,7 @@ package com.secretarrow.flap.ai
 
 import kotlinx.serialization.Serializable
 
-/**
+/*
  * Domain models for the OpenRouter AI integration (multi-key management,
  * model catalog, usage tracking).
  *
@@ -82,12 +82,19 @@ data class AiApiKey(
      */
     override fun toString(): String = "AiApiKey(id=$id, label=$label, status=$status, key=<redacted>)"
 
-    override fun equals(other: Any?): Boolean = other is AiApiKey && other.id == id &&
-        other.label == label && other.encryptedKey.contentEquals(encryptedKey) &&
-        other.enabled == enabled && other.priority == priority && other.preferred == preferred &&
-        other.status == status && other.lastCheckedEpochMs == lastCheckedEpochMs &&
-        other.cooldownUntilEpochMs == cooldownUntilEpochMs && other.usage == usage &&
-        other.createdAtEpochMs == createdAtEpochMs
+    override fun equals(other: Any?): Boolean =
+        other is AiApiKey &&
+            other.id == id &&
+            other.label == label &&
+            other.encryptedKey.contentEquals(encryptedKey) &&
+            other.enabled == enabled &&
+            other.priority == priority &&
+            other.preferred == preferred &&
+            other.status == status &&
+            other.lastCheckedEpochMs == lastCheckedEpochMs &&
+            other.cooldownUntilEpochMs == cooldownUntilEpochMs &&
+            other.usage == usage &&
+            other.createdAtEpochMs == createdAtEpochMs
 
     override fun hashCode(): Int = id.hashCode() * 31 + encryptedKey.contentHashCode()
 }

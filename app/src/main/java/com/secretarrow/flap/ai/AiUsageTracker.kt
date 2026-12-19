@@ -24,8 +24,7 @@ class AiUsageTracker
             requestDao.observeRecent(limit = Int.MAX_VALUE).map { rows -> aggregate(rows.map { it.toDomain() }) }
 
         /** Last [limit] request records, newest first (bounded history). */
-        fun history(limit: Int = 100): Flow<List<AiRequestRecord>> =
-            requestDao.observeRecent(limit = limit).map { rows -> rows.map { it.toDomain() } }
+        fun history(limit: Int = 100): Flow<List<AiRequestRecord>> = requestDao.observeRecent(limit = limit).map { rows -> rows.map { it.toDomain() } }
 
         /** Deletes every recorded request (privacy: clear all AI data). */
         suspend fun clearAll() = requestDao.clear()

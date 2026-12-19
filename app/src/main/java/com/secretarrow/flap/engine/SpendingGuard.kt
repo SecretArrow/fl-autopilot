@@ -84,105 +84,108 @@ class SpendingGuard
         private val settingsRepository: SettingsRepository,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) {
-    /**
-     * Approves or refuses one planned spend.
-     *
-     * @param walletAddress SS58 address of the single permanent wallet (null = no wallet).
-     * @param plannedFlop exact amount the engine intends to spend (FLOP, > 0).
-     * @param caps task-level caps; the guard combines them with app settings.
-     */
-    suspend fun checkApproval(
-        walletAddress: String?,
-        plannedFlop: Double,
-        caps: SpendCaps,
-    ): SpendDecision = withContext(io) {
-        // Rule 1 — a wallet must exist.
-        val address = walletAddress
-        val decision: SpendDecision =
-            when {
-                address.isNullOrBlank() -> refuse("no wallet", 0.0)
-                plannedFlop <= 0.0 || !plannedFlop.isFinite() -> refuse("invalid planned spend $plannedFlop FLOP", 0.0)
-                else -> {
-                    val settings = settingsRepository.settings.first()
+        /**
+         * Approves or refuses one planned spend.
+         *
+         * @param walletAddress SS58 address of the single permanent wallet (null = no wallet).
+         * @param plannedFlop exact amount the engine intends to spend (FLOP, > 0).
+         * @param caps task-level caps; the guard combines them with app settings.
+         */
+        suspend fun checkApproval(
+            walletAddress: String?,
+            plannedFlop: Double,
+            caps: SpendCaps,
+        ): SpendDecision =
+            withContext(io) {
+                // Rule 1 — a wallet must exist.
+                val address = walletAddress
+                val decision: SpendDecision =
+                    when {
+                        address.isNullOrBlank() -> refuse("no wallet", 0.0)
+                        plannedFlop <= 0.0 || !plannedFlop.isFinite() -> refuse("invalid planned spend $plannedFlop FLOP", 0.0)
+                        else -> {
+                            val settings = settingsRepository.settings.first()
 
-                    // Rule 2 — live balance is the truth (free - reserved).
-                    val balance =
-                        try {
-                            balanceProvider.freeFlop(address)
-                        } catch (e: Exception) {
-                            return@withContext refuse(
-                                "could not verify balance: ${e.message ?: "RPC unreachable"}",
-                                0.0,
-                            )
-                        }
+                            // Rule 2 — live balance is the truth (free - reserved).
+                            val balance =
+                                try {
+                                    balanceProvider.freeFlop(address)
+                                } catch (e: Exception) {
+                                    return@withContext refuse(
+                                        "could not verify balance: ${e.message ?: "RPC unreachable"}",
+                                        0.0,
+                                    )
+                                }
 
-                    // Rule 3 — reserve floor after the spend.
-                    val reserve = maxOf(caps.minReserveFlop, settings.lowBalanceThresholdFlop)
-                    val afterSpend = balance - plannedFlop
-                    if (afterSpend < reserve) {
-                        refuse(
-                            "insufficient balance: $balance FLOP available, planned $plannedFlop, reserve $reserve FLOP",
-                            (balance - reserve).coerceAtLeast(0.0),
-                        )
-                    } else {
-                        val dayStart = System.currentTimeMillis() - DAY_MS
-
-                        // Rule 4 — global daily budget across ALL engines.
-                        val spentToday = transactionDao.spentSince(dayStart)
-                        if (spentToday + plannedFlop > settings.dailySpendBudgetFlop) {
-                            refuse(
-                                "daily budget exceeded: ${formatFlop(spentToday + plannedFlop)} FLOP planned of " +
-                                    "${formatFlop(settings.dailySpendBudgetFlop)} FLOP daily cap",
-                                (settings.dailySpendBudgetFlop - spentToday).coerceAtLeast(0.0),
-                            )
-                        } else {
-                            // Rule 5 — per-task daily budget (0 = no task cap).
-                            val taskCap = caps.taskDailyBudgetFlop
-                            val taskSpent = if (taskCap > 0.0) sessionDao.spendSince(dayStart) else 0.0
-                            if (taskCap > 0.0 && taskSpent + plannedFlop > taskCap) {
+                            // Rule 3 — reserve floor after the spend.
+                            val reserve = maxOf(caps.minReserveFlop, settings.lowBalanceThresholdFlop)
+                            val afterSpend = balance - plannedFlop
+                            if (afterSpend < reserve) {
                                 refuse(
-                                    "task daily budget exceeded: ${formatFlop(taskSpent + plannedFlop)} FLOP planned " +
-                                        "of ${formatFlop(taskCap)} FLOP task cap",
-                                    (taskCap - taskSpent).coerceAtLeast(0.0),
+                                    "insufficient balance: $balance FLOP available, planned $plannedFlop, reserve $reserve FLOP",
+                                    (balance - reserve).coerceAtLeast(0.0),
                                 )
                             } else {
-                                // Rule 6 — per-operation cap.
-                                val singleCap = caps.maxSingleFlop
-                                if (singleCap > 0.0 && plannedFlop > singleCap) {
+                                val dayStart = System.currentTimeMillis() - DAY_MS
+
+                                // Rule 4 — global daily budget across ALL engines.
+                                val spentToday = transactionDao.spentSince(dayStart)
+                                if (spentToday + plannedFlop > settings.dailySpendBudgetFlop) {
                                     refuse(
-                                        "spend ${formatFlop(plannedFlop)} FLOP exceeds the " +
-                                            "${formatFlop(singleCap)} FLOP single-operation cap",
-                                        singleCap,
+                                        "daily budget exceeded: ${formatFlop(spentToday + plannedFlop)} FLOP planned of " +
+                                            "${formatFlop(settings.dailySpendBudgetFlop)} FLOP daily cap",
+                                        (settings.dailySpendBudgetFlop - spentToday).coerceAtLeast(0.0),
                                     )
                                 } else {
-                                    SpendDecision(
-                                        approved = true,
-                                        reason = "approved: ${formatFlop(plannedFlop)} FLOP from $address",
-                                        maxSpendFlop = plannedFlop,
-                                    )
+                                    // Rule 5 — per-task daily budget (0 = no task cap).
+                                    val taskCap = caps.taskDailyBudgetFlop
+                                    val taskSpent = if (taskCap > 0.0) sessionDao.spendSince(dayStart) else 0.0
+                                    if (taskCap > 0.0 && taskSpent + plannedFlop > taskCap) {
+                                        refuse(
+                                            "task daily budget exceeded: ${formatFlop(taskSpent + plannedFlop)} FLOP planned " +
+                                                "of ${formatFlop(taskCap)} FLOP task cap",
+                                            (taskCap - taskSpent).coerceAtLeast(0.0),
+                                        )
+                                    } else {
+                                        // Rule 6 — per-operation cap.
+                                        val singleCap = caps.maxSingleFlop
+                                        if (singleCap > 0.0 && plannedFlop > singleCap) {
+                                            refuse(
+                                                "spend ${formatFlop(plannedFlop)} FLOP exceeds the " +
+                                                    "${formatFlop(singleCap)} FLOP single-operation cap",
+                                                singleCap,
+                                            )
+                                        } else {
+                                            SpendDecision(
+                                                approved = true,
+                                                reason = "approved: ${formatFlop(plannedFlop)} FLOP from $address",
+                                                maxSpendFlop = plannedFlop,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                }
+                decision
             }
-        decision
+
+        /**
+         * Mints a fresh operation id for one money-moving operation. Engines mint
+         * it before the spend, record it with the transaction row and in
+         * `TaskRuntime.pendingOpId`; a recorded id seen again on retry means the
+         * operation already landed and must not be repeated.
+         */
+        fun newOpId(prefix: String): String = "$prefix-${UUID.randomUUID()}"
+
+        private fun refuse(
+            reason: String,
+            maxSpendFlop: Double,
+        ): SpendDecision = SpendDecision(approved = false, reason = reason, maxSpendFlop = maxSpendFlop.coerceAtLeast(0.0))
+
+        private fun formatFlop(value: Double): String = String.format(Locale.ROOT, "%.4f", value)
+
+        private companion object {
+            const val DAY_MS = 24 * 3600 * 1000L
+        }
     }
-
-    /**
-     * Mints a fresh operation id for one money-moving operation. Engines mint
-     * it before the spend, record it with the transaction row and in
-     * `TaskRuntime.pendingOpId`; a recorded id seen again on retry means the
-     * operation already landed and must not be repeated.
-     */
-    fun newOpId(prefix: String): String = "$prefix-${UUID.randomUUID()}"
-
-    private fun refuse(reason: String, maxSpendFlop: Double): SpendDecision =
-        SpendDecision(approved = false, reason = reason, maxSpendFlop = maxSpendFlop.coerceAtLeast(0.0))
-
-    private fun formatFlop(value: Double): String = String.format(Locale.ROOT, "%.4f", value)
-
-    private companion object {
-        const val DAY_MS = 24 * 3600 * 1000L
-    }
-}

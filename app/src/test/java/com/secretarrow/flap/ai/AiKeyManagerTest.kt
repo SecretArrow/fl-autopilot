@@ -46,11 +46,12 @@ class AiKeyManagerTest {
     @Test
     fun `rotation picks lowest priority value first`() =
         runTest {
-            val dao = FakeAiKeyDao().also { dao ->
-                dao.upsert(keyEntity("low", priority = 0, createdAt = 10))
-                dao.upsert(keyEntity("high", priority = 5, createdAt = 5))
-                dao.upsert(keyEntity("mid", priority = 2, createdAt = 1))
-            }
+            val dao =
+                FakeAiKeyDao().also { dao ->
+                    dao.upsert(keyEntity("low", priority = 0, createdAt = 10))
+                    dao.upsert(keyEntity("high", priority = 5, createdAt = 5))
+                    dao.upsert(keyEntity("mid", priority = 2, createdAt = 1))
+                }
             val wired = AiKeyManager(dao, FakeCryptoVault(), FakeOpenRouterApi()) { now }
             assertEquals("low", wired.nextAvailableKey()?.id)
             assertEquals("mid", wired.nextAvailableKey(excludeIds = setOf("low"))?.id)
@@ -253,8 +254,7 @@ class AiKeyManagerTest {
             dao.upsert(keyEntity("k", status = KeyStatus.VALID))
             val failing =
                 object : OpenRouterApi by FakeOpenRouterApi() {
-                    override suspend fun validateKey(apiKey: String): OrKeyInfo =
-                        throw OrException.OrNetworkError(java.io.IOException("offline"))
+                    override suspend fun validateKey(apiKey: String): OrKeyInfo = throw OrException.OrNetworkError(java.io.IOException("offline"))
                 }
             val manager = AiKeyManager(dao, FakeCryptoVault(), failing) { now }
             val updated = manager.revalidateKey("k")

@@ -1,11 +1,11 @@
 package com.secretarrow.flap.di
 
 import com.secretarrow.flap.automation.AutomationTask
-import com.secretarrow.flap.engine.RecoveryNetworkGate
 import com.secretarrow.flap.engine.NetworkMonitor
-import com.secretarrow.flap.engine.farm.FarmStrategyTask
+import com.secretarrow.flap.engine.RecoveryNetworkGate
 import com.secretarrow.flap.engine.farm.CapacityOracle
 import com.secretarrow.flap.engine.farm.ChainCapacityOracle
+import com.secretarrow.flap.engine.farm.FarmStrategyTask
 import com.secretarrow.flap.engine.mailbox.HttpMailboxClient
 import com.secretarrow.flap.engine.mailbox.MailboxClient
 import dagger.Binds

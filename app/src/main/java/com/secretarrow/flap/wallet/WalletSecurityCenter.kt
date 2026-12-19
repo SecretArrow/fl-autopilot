@@ -52,85 +52,85 @@ class WalletSecurityCenter
         private val automationStateDao: AutomationStateDao,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) {
-    /** Wallet presence, address and verified-backup age, as one observable state. */
-    val securityState: Flow<WalletSecurityState> =
-        combine(
-            walletRepository.activeAccount,
-            flow { emit(backupManager.backupFreshness()) },
-        ) { account, freshness ->
-            WalletSecurityState(
-                walletPresent = account != null,
-                walletAddress = account?.address,
-                backupAgeDays = freshness?.ageDays,
-            )
-        }
+        /** Wallet presence, address and verified-backup age, as one observable state. */
+        val securityState: Flow<WalletSecurityState> =
+            combine(
+                walletRepository.activeAccount,
+                flow { emit(backupManager.backupFreshness()) },
+            ) { account, freshness ->
+                WalletSecurityState(
+                    walletPresent = account != null,
+                    walletAddress = account?.address,
+                    backupAgeDays = freshness?.ageDays,
+                )
+            }
 
-    /**
-     * Deletes the permanent wallet AFTER two guards: the caller must confirm
-     * the wallet's exact address ([expectedAddress] — accidental deletion
-     * guard) and must have a VERIFIED backup ([backupVerified]). On success
-     * the wallet is removed via [WalletRepository.delete] and the automation
-     * state is cleared ([AutomationStateDao.clear]) so tasks never reference
-     * a removed wallet.
-     */
-    suspend fun deleteWalletWithGuard(
-        expectedAddress: String,
-        backupVerified: Boolean,
-    ): Result<Unit> =
-        withContext(ioDispatcher) {
-            runCatching {
-                if (!backupVerified) {
-                    error("Refusing to delete: create and verify a backup first")
+        /**
+         * Deletes the permanent wallet AFTER two guards: the caller must confirm
+         * the wallet's exact address ([expectedAddress] — accidental deletion
+         * guard) and must have a VERIFIED backup ([backupVerified]). On success
+         * the wallet is removed via [WalletRepository.delete] and the automation
+         * state is cleared ([AutomationStateDao.clear]) so tasks never reference
+         * a removed wallet.
+         */
+        suspend fun deleteWalletWithGuard(
+            expectedAddress: String,
+            backupVerified: Boolean,
+        ): Result<Unit> =
+            withContext(ioDispatcher) {
+                runCatching {
+                    if (!backupVerified) {
+                        error("Refusing to delete: create and verify a backup first")
+                    }
+                    val account =
+                        walletRepository.activeAccount.firstOrNull()
+                            ?: error("No wallet exists")
+                    if (!account.address.equals(expectedAddress, ignoreCase = true)) {
+                        error("Address mismatch: the stored wallet is ${account.address}")
+                    }
+                    walletRepository.delete(account.id)
+                    automationStateDao.clear()
                 }
-                val account =
-                    walletRepository.activeAccount.firstOrNull()
-                        ?: error("No wallet exists")
-                if (!account.address.equals(expectedAddress, ignoreCase = true)) {
-                    error("Address mismatch: the stored wallet is ${account.address}")
+            }
+
+        /**
+         * Full recovery readiness check: wallet present, verified backup exists,
+         * its age, biometric availability and the phrase word count, plus a
+         * prioritized risk list the UI renders as warnings.
+         */
+        suspend fun recoveryReadiness(): RecoveryReadiness =
+            withContext(ioDispatcher) {
+                val account = walletRepository.activeAccount.firstOrNull()
+                val freshness = backupManager.backupFreshness()
+                val biometricAvailable = BiometricGate.canAuthenticate(context)
+                val phraseWordCount = account?.mnemonicWordCount ?: 0
+                val risks = mutableListOf<String>()
+                if (account == null) {
+                    risks += "No wallet on this device"
                 }
-                walletRepository.delete(account.id)
-                automationStateDao.clear()
+                if (account != null && freshness == null) {
+                    risks += "No verified backup — the seed would be lost with this device"
+                }
+                if (account != null && freshness != null && freshness.ageDays > STALE_BACKUP_DAYS) {
+                    risks += "Last verified backup is ${freshness.ageDays} days old"
+                }
+                if (account != null && phraseWordCount !in setOf(12, 24)) {
+                    risks += "Unexpected recovery phrase length ($phraseWordCount words)"
+                }
+                if (account != null && !BiometricGate.isDeviceSecured(context)) {
+                    risks += "Device has no screen lock — anyone holding it can open the app"
+                }
+                RecoveryReadiness(
+                    walletExists = account != null,
+                    hasVerifiedBackup = freshness != null,
+                    lastBackupAgeDays = freshness?.ageDays,
+                    biometricAvailable = biometricAvailable,
+                    phraseWordCount = phraseWordCount,
+                    risks = risks,
+                )
             }
-        }
 
-    /**
-     * Full recovery readiness check: wallet present, verified backup exists,
-     * its age, biometric availability and the phrase word count, plus a
-     * prioritized risk list the UI renders as warnings.
-     */
-    suspend fun recoveryReadiness(): RecoveryReadiness =
-        withContext(ioDispatcher) {
-            val account = walletRepository.activeAccount.firstOrNull()
-            val freshness = backupManager.backupFreshness()
-            val biometricAvailable = BiometricGate.canAuthenticate(context)
-            val phraseWordCount = account?.mnemonicWordCount ?: 0
-            val risks = mutableListOf<String>()
-            if (account == null) {
-                risks += "No wallet on this device"
-            }
-            if (account != null && freshness == null) {
-                risks += "No verified backup — the seed would be lost with this device"
-            }
-            if (account != null && freshness != null && freshness.ageDays > STALE_BACKUP_DAYS) {
-                risks += "Last verified backup is ${freshness.ageDays} days old"
-            }
-            if (account != null && phraseWordCount !in setOf(12, 24)) {
-                risks += "Unexpected recovery phrase length ($phraseWordCount words)"
-            }
-            if (account != null && !BiometricGate.isDeviceSecured(context)) {
-                risks += "Device has no screen lock — anyone holding it can open the app"
-            }
-            RecoveryReadiness(
-                walletExists = account != null,
-                hasVerifiedBackup = freshness != null,
-                lastBackupAgeDays = freshness?.ageDays,
-                biometricAvailable = biometricAvailable,
-                phraseWordCount = phraseWordCount,
-                risks = risks,
-            )
+        private companion object {
+            const val STALE_BACKUP_DAYS = 30L
         }
-
-    private companion object {
-        const val STALE_BACKUP_DAYS = 30L
     }
-}

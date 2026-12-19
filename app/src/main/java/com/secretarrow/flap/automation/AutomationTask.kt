@@ -45,7 +45,9 @@ sealed interface TaskOutcome {
         val terminal: Boolean = false,
     ) : TaskOutcome
 
-    data class Skipped(val reason: String) : TaskOutcome
+    data class Skipped(
+        val reason: String,
+    ) : TaskOutcome
 }
 
 /**
@@ -76,10 +78,11 @@ class TaskContext(
 
 /** Serialization helpers for config/state storage (DataStore JSON values). */
 object AutomationJson {
-    val json = kotlinx.serialization.json.Json {
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
+    val json =
+        kotlinx.serialization.json.Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
 }
 
 /**
@@ -94,13 +97,25 @@ interface TaskConfigStore {
     /** Live runtime states (Room) of every task. */
     val states: Flow<Map<TaskId, TaskRuntime>>
 
-    suspend fun updateConfig(taskId: TaskId, transform: (TaskConfig) -> TaskConfig)
+    suspend fun updateConfig(
+        taskId: TaskId,
+        transform: (TaskConfig) -> TaskConfig,
+    )
 
-    suspend fun setEnabled(taskId: TaskId, enabled: Boolean)
+    suspend fun setEnabled(
+        taskId: TaskId,
+        enabled: Boolean,
+    )
 
-    suspend fun setPaused(taskId: TaskId, paused: Boolean)
+    suspend fun setPaused(
+        taskId: TaskId,
+        paused: Boolean,
+    )
 
-    suspend fun updateState(taskId: TaskId, transform: (TaskRuntime) -> TaskRuntime)
+    suspend fun updateState(
+        taskId: TaskId,
+        transform: (TaskRuntime) -> TaskRuntime,
+    )
 
     /** Replaces every config with the recommended defaults. */
     suspend fun resetToRecommended()

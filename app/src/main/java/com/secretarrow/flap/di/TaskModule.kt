@@ -5,10 +5,8 @@ import com.secretarrow.flap.automation.SpendLock
 import com.secretarrow.flap.automation.WalletSpendLock
 import dagger.Binds
 import dagger.Module
-import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import dagger.multibindings.IntoSet
 import dagger.multibindings.Multibinds
 import javax.inject.Singleton
 

@@ -4,7 +4,6 @@ import com.secretarrow.flap.core.net.FlHttp
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -81,9 +80,10 @@ class RpcNodeRegistry
         }
 
         /** The current candidate list: custom first, built-ins, discovered last. */
-        fun candidates(): List<String> = (customUrls + BUILT_IN + discoveredUrls)
-            .mapNotNull(::normalizeEndpoint)
-            .distinct()
+        fun candidates(): List<String> =
+            (customUrls + BUILT_IN + discoveredUrls)
+                .mapNotNull(::normalizeEndpoint)
+                .distinct()
 
         // ------------------------------------------------------------------
         // Selection
@@ -97,11 +97,12 @@ class RpcNodeRegistry
         fun orderedForFailover(): List<String> {
             val all = candidates()
             if (all.isEmpty()) return emptyList()
-            val byLatency = all
-                .mapNotNull { url -> healthMap[url]?.let { url to it } }
-                .filter { it.second.online && it.second.latencyMs != null }
-                .sortedBy { it.second.latencyMs!! }
-                .map { it.first }
+            val byLatency =
+                all
+                    .mapNotNull { url -> healthMap[url]?.let { url to it } }
+                    .filter { it.second.online && it.second.latencyMs != null }
+                    .sortedBy { it.second.latencyMs!! }
+                    .map { it.first }
             val unknown = all.filter { url -> healthMap[url] == null }
             val offline = all.filter { url -> healthMap[url]?.online == false }
             val ordered = (byLatency + unknown + offline).distinct()
@@ -155,7 +156,11 @@ class RpcNodeRegistry
                 }.forEach { (url, health) ->
                     healthMap[url] = health
                 }
-                bestUrl = healthMap.values.filter { it.online }.minByOrNull { it.latencyMs ?: Long.MAX_VALUE }?.url
+                bestUrl =
+                    healthMap.values
+                        .filter { it.online }
+                        .minByOrNull { it.latencyMs ?: Long.MAX_VALUE }
+                        ?.url
                 snapshot()
             }
 
@@ -207,6 +212,12 @@ class RpcNodeRegistry
 
             /** Extracts the advertised RPC URL from a faucet `GET /chain` payload. */
             fun rpcFromFaucetChainJson(body: String): String? =
-                runCatching { Json.parseToJsonElement(body).jsonObject["rpc"]?.toString()?.trim('"') }.getOrNull()
+                runCatching {
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject["rpc"]
+                        ?.toString()
+                        ?.trim('"')
+                }.getOrNull()
         }
     }

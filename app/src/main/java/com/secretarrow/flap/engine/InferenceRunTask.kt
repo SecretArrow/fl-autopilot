@@ -230,8 +230,9 @@ class InferenceRunTask
                         category = NotifCategory.COMPUTE_MINERS,
                         id = NotifIds.eventId(NotifCategory.COMPUTE_MINERS, SESSION_STARTED_SEQ),
                         title = "Session started",
-                        text = "Inference session bought from ${short(selection.minerAddress)} " +
-                            "with $escrow FLOP escrow",
+                        text =
+                            "Inference session bought from ${short(selection.minerAddress)} " +
+                                "with $escrow FLOP escrow",
                         deeplink = NotifDeeplinks.DASHBOARD,
                     )
                     TaskOutcome.Ok(
@@ -276,8 +277,7 @@ class InferenceRunTask
             ctx: TaskContext,
         ): Long = ((ctx.now() - epochMs) / 60_000L).coerceAtLeast(0L)
 
-        private fun short(address: String): String =
-            if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
+        private fun short(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
 
         private companion object {
             /** My-Flop v1.19 spend floor — the minimal meaningful escrow. */

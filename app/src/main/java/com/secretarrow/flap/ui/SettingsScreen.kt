@@ -41,7 +41,6 @@ import com.secretarrow.flap.BuildConfig
 import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.core.data.model.ThemeMode
 import com.secretarrow.flap.core.designsystem.BannerSeverity
-import com.secretarrow.flap.core.designsystem.EmptyState
 import com.secretarrow.flap.core.designsystem.InlineBanner
 import com.secretarrow.flap.core.designsystem.LoadingState
 import com.secretarrow.flap.core.designsystem.SectionHeader
@@ -87,7 +86,9 @@ fun SettingsScreen(
             modifier
                 .fillMaxSize()
                 .testTag("settings"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         state.message?.let {
@@ -370,7 +371,10 @@ fun SettingsScreen(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { showAddKey = false; onAddKey(label, key) },
+                    onClick = {
+                        showAddKey = false
+                        onAddKey(label, key)
+                    },
                     enabled = key.isNotBlank() && !state.busy,
                 ) { Text("Add key") }
             },

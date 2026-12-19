@@ -91,6 +91,7 @@ class SystemNotifier
 
         override fun ensureChannels() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+
             fun channel(
                 id: String,
                 nameRes: Int,

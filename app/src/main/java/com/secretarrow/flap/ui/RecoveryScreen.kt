@@ -53,7 +53,9 @@ fun RecoveryScreen(
             modifier
                 .fillMaxSize()
                 .testTag("recovery"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -82,7 +84,11 @@ fun RecoveryScreen(
         item {
             if (state.running) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(androidx.compose.ui.Modifier.height(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        androidx.compose.ui.Modifier
+                            .height(18.dp),
+                        strokeWidth = 2.dp,
+                    )
                     Text("Running recovery pass…", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else {
@@ -145,7 +151,8 @@ private fun KindBadge(kind: RecoveryCenter.RecoveryKind) {
         when (kind) {
             RecoveryCenter.RecoveryKind.PENDING_CLAIM -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f) to MaterialTheme.colorScheme.secondary
             RecoveryCenter.RecoveryKind.STUCK_SESSION ->
-                com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.let { it.warningContainer to it.onWarningContainer }
+                com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current
+                    .let { it.warningContainer to it.onWarningContainer }
             RecoveryCenter.RecoveryKind.UNFINALIZED_GRANT -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) to MaterialTheme.colorScheme.primary
         }
     Text(

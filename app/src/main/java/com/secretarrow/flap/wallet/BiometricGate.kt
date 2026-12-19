@@ -29,8 +29,7 @@ object BiometricGate {
     fun isDeviceSecured(context: Context): Boolean = canAuthenticate(context)
 
     /** True when KeyguardManager reports a secure keyguard (PIN/pattern/password). */
-    private fun keyguardIsSecure(context: Context): Boolean =
-        (context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isDeviceSecure == true
+    private fun keyguardIsSecure(context: Context): Boolean = (context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager)?.isDeviceSecure == true
 
     /**
      * Shows a BiometricPrompt over [activity]. When the device cannot prompt

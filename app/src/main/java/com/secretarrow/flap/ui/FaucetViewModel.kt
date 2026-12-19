@@ -82,7 +82,8 @@ class FaucetViewModel
             ) { eligibility, claiming, refreshing, feedback, error ->
                 Pane(eligibility, claiming, refreshing, feedback, error)
             }.stateIn(
-                viewModelScope, SharingStarted.WhileSubscribed(5_000),
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
                 Pane(null, false, false, null, null),
             )
 

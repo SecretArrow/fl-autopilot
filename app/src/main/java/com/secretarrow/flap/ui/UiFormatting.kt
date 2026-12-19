@@ -49,7 +49,11 @@ object UiFormatting {
         val sign = if (intPart.startsWith("-")) "-" else ""
         val digits = if (sign.isEmpty()) intPart else intPart.substring(1)
         val grouped =
-            digits.reversed().chunked(3).joinToString(",").reversed()
+            digits
+                .reversed()
+                .chunked(3)
+                .joinToString(",")
+                .reversed()
         val number = if (fracPart.isEmpty()) "$sign$grouped" else "$sign$grouped.$fracPart"
         return "$number FLOP"
     }

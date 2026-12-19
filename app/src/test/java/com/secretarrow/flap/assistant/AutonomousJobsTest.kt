@@ -15,8 +15,6 @@ import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.automation.TaskRuntime
 import com.secretarrow.flap.core.data.db.MinerEntity
 import com.secretarrow.flap.core.data.model.AppSettings
-import com.secretarrow.flap.core.data.repo.SettingsRepository
-import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.engine.FakeMinerDao
 import com.secretarrow.flap.engine.FakeTaskConfigStore
 import com.secretarrow.flap.engine.NetworkMonitor
@@ -110,12 +108,13 @@ class AutonomousJobsTest {
             // 2 real ERROR rows in the last 24 h.
             daos.logs.rows += errorLogRow("BALANCE_CHECK", "rpc unreachable", atEpochMs = 999_999)
             daos.logs.rows += errorLogRow("FAUCET_CHECK", "timeout", atEpochMs = 999_998)
-            daos.logs.rows += com.secretarrow.flap.core.data.db.AutomationLogEntity(
-                taskId = "VOUCHER_SYNC",
-                level = "OK",
-                message = "synced",
-                atEpochMs = 999_997,
-            )
+            daos.logs.rows +=
+                com.secretarrow.flap.core.data.db.AutomationLogEntity(
+                    taskId = "VOUCHER_SYNC",
+                    level = "OK",
+                    message = "synced",
+                    atEpochMs = 999_997,
+                )
             // One real miner.
             minerDao.rows.value =
                 listOf(
@@ -144,8 +143,10 @@ class AutonomousJobsTest {
             val report = jobs.checkEverything(context())
             assertTrue(report.text.contains("AUTONOMOUS CHECK"))
             // The diagnosis summary comes from the real fake data: 2 errors.
-            assertTrue("expected the report to mention '2 automation error', got: ${report.text}",
-                report.text.contains("2 automation error"))
+            assertTrue(
+                "expected the report to mention '2 automation error', got: ${report.text}",
+                report.text.contains("2 automation error"),
+            )
             assertTrue(report.text.contains("issue(s)"))
             // Read-only job → never proposes anything.
             assertTrue(report.pendings.isEmpty())

@@ -36,39 +36,41 @@ class BalanceCheckTask
         private val settingsRepository: SettingsRepository,
         private val notifier: Notifier,
     ) : AutomationTask {
-    override val taskId: TaskId = TaskId.BALANCE_CHECK
+        override val taskId: TaskId = TaskId.BALANCE_CHECK
 
-    override suspend fun execute(context: TaskContext): TaskOutcome =
-        try {
-            val account = walletRepository.activeAccount.first()
-                ?: return TaskOutcome.Skipped("no wallet")
-            val refreshed = walletRepository.refreshBalance(account.id)
-            val balance = refreshed.balance
-                ?: return TaskOutcome.Error("balance unavailable for ${refreshed.address}")
-            val free = balance.freeFlop.toDoubleOrNull() ?: 0.0
-            val reserved = balance.reservedFlop.toDoubleOrNull() ?: 0.0
-            val threshold = settingsRepository.settings.first().lowBalanceThresholdFlop
-            if (threshold > 0.0 && free < threshold) {
-                notifier.post(
-                    category = NotifCategory.WALLET_BALANCE,
-                    id = NotifIds.eventId(NotifCategory.WALLET_BALANCE, LOW_BALANCE_SEQ),
-                    title = "$NOTIF_FAIL_PREFIX Low balance",
-                    text = "Wallet holds ${formatAmount(free)} FLOP — below the ${formatAmount(threshold)} FLOP threshold. Refill automation will top it up when allowed.",
-                    deeplink = DEEPLINK_WALLET,
+        override suspend fun execute(context: TaskContext): TaskOutcome =
+            try {
+                val account =
+                    walletRepository.activeAccount.first()
+                        ?: return TaskOutcome.Skipped("no wallet")
+                val refreshed = walletRepository.refreshBalance(account.id)
+                val balance =
+                    refreshed.balance
+                        ?: return TaskOutcome.Error("balance unavailable for ${refreshed.address}")
+                val free = balance.freeFlop.toDoubleOrNull() ?: 0.0
+                val reserved = balance.reservedFlop.toDoubleOrNull() ?: 0.0
+                val threshold = settingsRepository.settings.first().lowBalanceThresholdFlop
+                if (threshold > 0.0 && free < threshold) {
+                    notifier.post(
+                        category = NotifCategory.WALLET_BALANCE,
+                        id = NotifIds.eventId(NotifCategory.WALLET_BALANCE, LOW_BALANCE_SEQ),
+                        title = "$NOTIF_FAIL_PREFIX Low balance",
+                        text = "Wallet holds ${formatAmount(free)} FLOP — below the ${formatAmount(threshold)} FLOP threshold. Refill automation will top it up when allowed.",
+                        deeplink = DEEPLINK_WALLET,
+                    )
+                }
+                TaskOutcome.Ok(
+                    "balance ${formatAmount(free)} free / ${formatAmount(reserved)} reserved, nonce ${balance.nonce}",
+                    mutated = true,
                 )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                TaskOutcome.Error(e.message ?: e.javaClass.simpleName)
             }
-            TaskOutcome.Ok(
-                "balance ${formatAmount(free)} free / ${formatAmount(reserved)} reserved, nonce ${balance.nonce}",
-                mutated = true,
-            )
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            TaskOutcome.Error(e.message ?: e.javaClass.simpleName)
-        }
 
-    private companion object {
-        /** Stable seq → one replaceable low-balance notification (never stacks). */
-        const val LOW_BALANCE_SEQ = 0
+        private companion object {
+            /** Stable seq → one replaceable low-balance notification (never stacks). */
+            const val LOW_BALANCE_SEQ = 0
+        }
     }
-}

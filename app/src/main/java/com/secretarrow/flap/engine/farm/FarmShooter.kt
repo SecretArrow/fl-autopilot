@@ -42,117 +42,121 @@ class FarmShooter
         private val runner: SessionRunner,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) {
-    private val scope = CoroutineScope(SupervisorJob() + io)
+        private val scope = CoroutineScope(SupervisorJob() + io)
 
-    private val shotsFlow = MutableStateFlow<List<FarmSessionResult>>(emptyList())
+        private val shotsFlow = MutableStateFlow<List<FarmSessionResult>>(emptyList())
 
-    /** Every recorded shot result of the current/last burst (append-only). */
-    val shots: StateFlow<List<FarmSessionResult>> = shotsFlow.asStateFlow()
+        /** Every recorded shot result of the current/last burst (append-only). */
+        val shots: StateFlow<List<FarmSessionResult>> = shotsFlow.asStateFlow()
 
-    private val activeCount = MutableStateFlow(0)
+        private val activeCount = MutableStateFlow(0)
 
-    /** Shots currently in flight (0 between bursts). */
-    val activeShotCount: StateFlow<Int> = activeCount.asStateFlow()
+        /** Shots currently in flight (0 between bursts). */
+        val activeShotCount: StateFlow<Int> = activeCount.asStateFlow()
 
-    private var burstJob: Job? = null
+        private var burstJob: Job? = null
 
-    /**
-     * Fires [shotCount] sessions as [walletAddress] via [mode].
-     *
-     * Stagger: shot *i* launches after `i × 55 s + jitter(4..9 s)`; shot 0
-     * after just the jitter. All shots then run concurrently (each shot's
-     * allowance wait is minutes long, so they overlap naturally).
-     *
-     * The plan is refreshed once up front; shots with no fitting candidate
-     * at launch time record an honest SKIPPED result. Returns once every
-     * shot has a result (the list is also published to [shots]).
-     */
-    suspend fun shoot(
-        walletAddress: String,
-        shotCount: Int,
-        mode: ChannelMode = ChannelMode.MESH_GATEWAY,
-    ): List<FarmSessionResult> =
-        withContext(io) {
-            if (shotCount <= 0) return@withContext emptyList()
-            // One burst at a time — a second call joins the running one.
-            burstJob?.let { existing -> existing.join(); return@withContext shotsFlow.value }
+        /**
+         * Fires [shotCount] sessions as [walletAddress] via [mode].
+         *
+         * Stagger: shot *i* launches after `i × 55 s + jitter(4..9 s)`; shot 0
+         * after just the jitter. All shots then run concurrently (each shot's
+         * allowance wait is minutes long, so they overlap naturally).
+         *
+         * The plan is refreshed once up front; shots with no fitting candidate
+         * at launch time record an honest SKIPPED result. Returns once every
+         * shot has a result (the list is also published to [shots]).
+         */
+        suspend fun shoot(
+            walletAddress: String,
+            shotCount: Int,
+            mode: ChannelMode = ChannelMode.MESH_GATEWAY,
+        ): List<FarmSessionResult> =
+            withContext(io) {
+                if (shotCount <= 0) return@withContext emptyList()
+                // One burst at a time — a second call joins the running one.
+                burstJob?.let { existing ->
+                    existing.join()
+                    return@withContext shotsFlow.value
+                }
 
-            val plan = planner.refresh(walletAddress)
-            val fitting = plan.fittingCandidates
-            val results = MutableList(shotCount) { null as FarmSessionResult? }
+                val plan = planner.refresh(walletAddress)
+                val fitting = plan.fittingCandidates
+                val results = MutableList(shotCount) { null as FarmSessionResult? }
 
-            burstJob =
-                scope.launch {
-                    val jobs =
-                        (0 until shotCount).map { index ->
-                            async {
-                                // Stagger: i × 55 s + 4..9 s jitter; shot 0 after the jitter alone.
-                                delay(index * STAGGER_MS + Random.nextLong(JITTER_MIN_MS, JITTER_MAX_MS))
-                                val candidate = fitting.getOrNull(index % fitting.size.coerceAtLeast(1))
-                                val result =
-                                    if (candidate == null) {
-                                        FarmSessionResult(
-                                            status = FarmSessionStatus.SKIPPED,
-                                            sessionId = null,
-                                            gnTotal = 0,
-                                            voucherFlop = 0.0,
-                                            message = "no fitting candidate for shot $index (plan has ${fitting.size})",
-                                        )
-                                    } else {
-                                        activeCount.value = activeCount.value + 1
-                                        try {
-                                            runner.runOneSession(
-                                                walletAddress = walletAddress,
-                                                candidate = candidate,
-                                                mode = mode,
-                                                promptText = "farm shot $index: " +
-                                                    PromptTexts.SHOT_PROMPTS[index % PromptTexts.SHOT_PROMPTS.size],
-                                            )
-                                        } catch (e: Exception) {
-                                            if (e is kotlinx.coroutines.CancellationException) throw e
+                burstJob =
+                    scope.launch {
+                        val jobs =
+                            (0 until shotCount).map { index ->
+                                async {
+                                    // Stagger: i × 55 s + 4..9 s jitter; shot 0 after the jitter alone.
+                                    delay(index * STAGGER_MS + Random.nextLong(JITTER_MIN_MS, JITTER_MAX_MS))
+                                    val candidate = fitting.getOrNull(index % fitting.size.coerceAtLeast(1))
+                                    val result =
+                                        if (candidate == null) {
                                             FarmSessionResult(
-                                                status = FarmSessionStatus.FAILED,
+                                                status = FarmSessionStatus.SKIPPED,
                                                 sessionId = null,
                                                 gnTotal = 0,
                                                 voucherFlop = 0.0,
-                                                message = "shot $index crashed: ${e.message ?: e.javaClass.simpleName}",
+                                                message = "no fitting candidate for shot $index (plan has ${fitting.size})",
                                             )
-                                        } finally {
-                                            activeCount.value = activeCount.value - 1
+                                        } else {
+                                            activeCount.value = activeCount.value + 1
+                                            try {
+                                                runner.runOneSession(
+                                                    walletAddress = walletAddress,
+                                                    candidate = candidate,
+                                                    mode = mode,
+                                                    promptText =
+                                                        "farm shot $index: " +
+                                                            PromptTexts.SHOT_PROMPTS[index % PromptTexts.SHOT_PROMPTS.size],
+                                                )
+                                            } catch (e: Exception) {
+                                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                                FarmSessionResult(
+                                                    status = FarmSessionStatus.FAILED,
+                                                    sessionId = null,
+                                                    gnTotal = 0,
+                                                    voucherFlop = 0.0,
+                                                    message = "shot $index crashed: ${e.message ?: e.javaClass.simpleName}",
+                                                )
+                                            } finally {
+                                                activeCount.value = activeCount.value - 1
+                                            }
                                         }
-                                    }
-                                results[index] = result
-                                shotsFlow.value = results.filterNotNull()
+                                    results[index] = result
+                                    shotsFlow.value = results.filterNotNull()
+                                }
                             }
-                        }
-                    jobs.joinAll()
-                    shotsFlow.value = results.filterNotNull()
+                        jobs.joinAll()
+                        shotsFlow.value = results.filterNotNull()
+                    }
+                try {
+                    burstJob?.join()
+                } finally {
+                    burstJob = null
                 }
-            try {
-                burstJob?.join()
-            } finally {
-                burstJob = null
+                shotsFlow.value
             }
-            shotsFlow.value
+
+        /** Simple real-work prompt seeds (each shot's runner call adds context). */
+        private object PromptTexts {
+            val SHOT_PROMPTS =
+                listOf(
+                    "Write a technical briefing on escrow-based payment channels for GPU compute, covering the mechanism, two concrete numeric examples, and the main operational risks.",
+                    "Explain Substrate storage layout hashing (twox128 + blake2_128_concat) and derive the exact key bytes for a map item, showing each step.",
+                    "Analyze token-bucket rate limiting for public testnet faucets: parameters, abuse cases, and a worked refill calculation.",
+                    "Compare Mixture-of-Experts routing strategies at the edge, with the memory/latency arithmetic for a 14B-parameter model.",
+                )
         }
 
-    /** Simple real-work prompt seeds (each shot's runner call adds context). */
-    private object PromptTexts {
-        val SHOT_PROMPTS =
-            listOf(
-                "Write a technical briefing on escrow-based payment channels for GPU compute, covering the mechanism, two concrete numeric examples, and the main operational risks.",
-                "Explain Substrate storage layout hashing (twox128 + blake2_128_concat) and derive the exact key bytes for a map item, showing each step.",
-                "Analyze token-bucket rate limiting for public testnet faucets: parameters, abuse cases, and a worked refill calculation.",
-                "Compare Mixture-of-Experts routing strategies at the edge, with the memory/latency arithmetic for a 14B-parameter model.",
-            )
-    }
+        private companion object {
+            /** 55 s between shot launches (playbook §6 stagger). */
+            const val STAGGER_MS = 55_000L
 
-    private companion object {
-        /** 55 s between shot launches (playbook §6 stagger). */
-        const val STAGGER_MS = 55_000L
-
-        /** Jitter window added to each stagger (4–9 s). */
-        const val JITTER_MIN_MS = 4_000L
-        const val JITTER_MAX_MS = 9_000L
+            /** Jitter window added to each stagger (4–9 s). */
+            const val JITTER_MIN_MS = 4_000L
+            const val JITTER_MAX_MS = 9_000L
+        }
     }
-}

@@ -4,8 +4,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.secretarrow.flap.ai.assistant.AiToolTurn
 import com.secretarrow.flap.ai.assistant.AssistantEngine
 import com.secretarrow.flap.ai.assistant.AssistantSessionContext
-import com.secretarrow.flap.ai.assistant.DiagnosisTool
-import com.secretarrow.flap.ai.assistant.MasterSwitchTool
 import com.secretarrow.flap.ai.assistant.NavigateTool
 import com.secretarrow.flap.ai.assistant.TaskRunNowTool
 import com.secretarrow.flap.ai.assistant.ToolExecutor
@@ -13,18 +11,14 @@ import com.secretarrow.flap.ai.assistant.ToolResult
 import com.secretarrow.flap.ai.assistant.ToolSpec
 import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.automation.TaskOutcome
-import com.secretarrow.flap.core.data.repo.SettingsRepository
-import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.core.notifications.NotifDeeplinks
 import com.secretarrow.flap.engine.FakeTaskConfigStore
 import com.secretarrow.flap.engine.NetworkMonitor
-import com.secretarrow.flap.testing.FakeSettingsRepository
 import com.secretarrow.flap.testing.FakeWalletRepository
 import com.secretarrow.flap.testing.MainDispatcherRule
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -114,7 +108,8 @@ class AssistantEngineTest {
 
     @After
     fun tearDown() {
-        com.secretarrow.flap.ai.TestDataStores.cleanup()
+        com.secretarrow.flap.ai.TestDataStores
+            .cleanup()
     }
 
     private val context =
@@ -252,7 +247,13 @@ class AssistantEngineTest {
     fun `the 8-call cap stops the loop with an honest message`() =
         runTest {
             // The model keeps demanding tools forever.
-            val endlessCalls = AiToolTurn.ToolCallsTurn(List(30) { com.secretarrow.flap.ai.assistant.ToolCall("diagnosis", "{}") })
+            val endlessCalls =
+                AiToolTurn.ToolCallsTurn(
+                    List(30) {
+                        com.secretarrow.flap.ai.assistant
+                            .ToolCall("diagnosis", "{}")
+                    },
+                )
             repeat(12) { provider.enqueue(endlessCalls) }
             val turn = engine.chat(emptyList(), "run forever", context)
             // 8 executed/pending max per turn; the loop must terminate honestly.
@@ -273,8 +274,10 @@ class AssistantEngineTest {
             provider.enqueue(
                 AiToolTurn.ToolCallsTurn(
                     listOf(
-                        com.secretarrow.flap.ai.assistant.ToolCall("no_such_tool", "{}"),
-                        com.secretarrow.flap.ai.assistant.ToolCall("diagnosis", "not-json{"),
+                        com.secretarrow.flap.ai.assistant
+                            .ToolCall("no_such_tool", "{}"),
+                        com.secretarrow.flap.ai.assistant
+                            .ToolCall("diagnosis", "not-json{"),
                     ),
                 ),
                 textTurn("Those tools failed; here is my answer from context."),

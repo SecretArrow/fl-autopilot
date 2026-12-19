@@ -6,8 +6,8 @@ import com.secretarrow.flap.ai.AiApiKey
 import com.secretarrow.flap.ai.AiKeyManager
 import com.secretarrow.flap.ai.AiSettings
 import com.secretarrow.flap.ai.AiSettingsStore
-import com.secretarrow.flap.ai.AiUsageTracker
 import com.secretarrow.flap.ai.AiUsageSummary
+import com.secretarrow.flap.ai.AiUsageTracker
 import com.secretarrow.flap.core.data.model.AppSettings
 import com.secretarrow.flap.core.data.model.ThemeMode
 import com.secretarrow.flap.core.data.repo.SettingsRepository

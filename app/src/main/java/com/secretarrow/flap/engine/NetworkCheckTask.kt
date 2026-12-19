@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import androidx.annotation.RequiresPermission
 import com.secretarrow.flap.automation.AutomationJson
 import com.secretarrow.flap.automation.AutomationTask
 import com.secretarrow.flap.automation.TaskContext
@@ -36,7 +35,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 
@@ -132,18 +130,22 @@ class NetworkCheckTask
             val result: Triple<Long, Long?, SubstrateChainSnapshot?>? = null,
         )
 
-        private suspend fun probeEndpoint(name: String, block: suspend () -> Probe): Probe =
+        private suspend fun probeEndpoint(
+            name: String,
+            block: suspend () -> Probe,
+        ): Probe =
             try {
                 block()
             } catch (e: Exception) {
                 Probe(
-                    health = EndpointHealth(
-                        endpoint = name,
-                        online = false,
-                        latencyMs = null,
-                        lastCheckedEpochMs = 0,
-                        detail = e.message ?: e.javaClass.simpleName,
-                    ),
+                    health =
+                        EndpointHealth(
+                            endpoint = name,
+                            online = false,
+                            latencyMs = null,
+                            lastCheckedEpochMs = 0,
+                            detail = e.message ?: e.javaClass.simpleName,
+                        ),
                     online = false,
                 )
             }
@@ -167,28 +169,31 @@ class NetworkCheckTask
             rpcNodes.setCustomUrls(custom)
             val nodes = rpcNodes.refresh()
             val online = nodes.filter { it.online }
-            val best = online.minByOrNull { it.latencyMs ?: Long.MAX_VALUE }
-                ?: return Probe(
-                    health = EndpointHealth(
-                        endpoint = "rpc",
+            val best =
+                online.minByOrNull { it.latencyMs ?: Long.MAX_VALUE }
+                    ?: return Probe(
+                        health =
+                            EndpointHealth(
+                                endpoint = "rpc",
+                                online = false,
+                                latencyMs = null,
+                                lastCheckedEpochMs = 0,
+                                detail = "no RPC node online (${nodes.size} candidates probed)",
+                            ),
                         online = false,
-                        latencyMs = null,
-                        lastCheckedEpochMs = 0,
-                        detail = "no RPC node online (${nodes.size} candidates probed)",
-                    ),
-                    online = false,
-                )
+                    )
             val bestRpc = SubstrateRpc(http = clients.http, rpcUrl = best.url)
             val chainInfo = bestRpc.chainInfo()
             val head = runCatching { bestRpc.headBlock() }.getOrNull()
             return Probe(
-                health = EndpointHealth(
-                    endpoint = "rpc",
-                    online = true,
-                    latencyMs = best.latencyMs,
-                    lastCheckedEpochMs = 0,
-                    detail = "auto-selected ${best.url} (${online.size}/${nodes.size} nodes online)",
-                ),
+                health =
+                    EndpointHealth(
+                        endpoint = "rpc",
+                        online = true,
+                        latencyMs = best.latencyMs,
+                        lastCheckedEpochMs = 0,
+                        detail = "auto-selected ${best.url} (${online.size}/${nodes.size} nodes online)",
+                    ),
                 online = true,
                 genesis = FlConstants.D10_GENESIS_HASH,
                 result = Triple(best.latencyMs ?: 0, head, SubstrateChainSnapshot(chainInfo.chain, FlConstants.D10_GENESIS_HASH)),
@@ -214,19 +219,23 @@ class NetworkCheckTask
             val live = clients.flopmesh.live()
             val latencyMs = (System.nanoTime() - start) / NANOS_PER_MS
             return Probe(
-                health = EndpointHealth(
-                    endpoint = "flopmesh",
-                    online = true,
-                    latencyMs = latencyMs,
-                    lastCheckedEpochMs = 0,
-                    detail = "head ${live.head}",
-                ),
+                health =
+                    EndpointHealth(
+                        endpoint = "flopmesh",
+                        online = true,
+                        latencyMs = latencyMs,
+                        lastCheckedEpochMs = 0,
+                        detail = "head ${live.head}",
+                    ),
                 online = true,
                 result = Triple(latencyMs, live.head, null),
             )
         }
 
-        private suspend fun persist(health: NetworkHealth, nowMs: Long) {
+        private suspend fun persist(
+            health: NetworkHealth,
+            nowMs: Long,
+        ) {
             networkHealthDao.insert(
                 NetworkHealthEntity(
                     json = AutomationJson.json.encodeToString(health),
@@ -238,10 +247,11 @@ class NetworkCheckTask
 
         /** Human summary: "rpc 120ms · faucet 85ms · mesh 200ms · head 12345". */
         internal fun describe(health: NetworkHealth): String {
-            val parts = health.endpoints.map { ep ->
-                val latency = ep.latencyMs?.let { "${it}ms" } ?: "unreachable"
-                "${ep.endpoint} $latency"
-            }
+            val parts =
+                health.endpoints.map { ep ->
+                    val latency = ep.latencyMs?.let { "${it}ms" } ?: "unreachable"
+                    "${ep.endpoint} $latency"
+                }
             val head = health.headBlock?.let { " · head $it" } ?: ""
             return "${parts.joinToString(" · ")}$head"
         }
@@ -287,18 +297,20 @@ class NetworkMonitor
             }.stateIn(scope, SharingStarted.Eagerly, true)
 
         /** Non-null when an engine should defer: "network offline". */
-        override fun deferReason(): String? =
-            if (isOnline.value) null else DEFER_OFFLINE
+        override fun deferReason(): String? = if (isOnline.value) null else DEFER_OFFLINE
 
         init {
             // Hydrate the last persisted snapshot so a fresh process starts with
             // real data instead of an all-offline placeholder.
             kotlinx.coroutines.runBlocking {
                 withContext(ioDispatcher) {
-                    networkHealthDao.latest()?.json?.let { raw ->
-                        runCatching { AutomationJson.json.decodeFromString<NetworkHealth>(raw) }
-                            .getOrNull()
-                    }?.let { healthFlow.value = it }
+                    networkHealthDao
+                        .latest()
+                        ?.json
+                        ?.let { raw ->
+                            runCatching { AutomationJson.json.decodeFromString<NetworkHealth>(raw) }
+                                .getOrNull()
+                        }?.let { healthFlow.value = it }
                 }
             }
             // Live reachability signal between polls. ACCESS_NETWORK_STATE is a
@@ -338,4 +350,3 @@ class NetworkMonitor
             const val DEFER_OFFLINE = "network offline"
         }
     }
-

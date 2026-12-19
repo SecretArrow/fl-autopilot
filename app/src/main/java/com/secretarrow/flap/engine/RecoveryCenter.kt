@@ -86,7 +86,8 @@ class RecoveryCenter
                     )
             }
 
-            runCatching { sessionDao.active() }.getOrDefault(emptyList())
+            runCatching { sessionDao.active() }
+                .getOrDefault(emptyList())
                 .filter { now - it.boughtAtEpochMs >= TxRecoveryTask.STUCK_SESSION_MS }
                 .forEach { session ->
                     items +=

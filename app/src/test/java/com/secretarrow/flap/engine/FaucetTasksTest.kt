@@ -1,20 +1,14 @@
 package com.secretarrow.flap.engine
 
 import com.secretarrow.flap.automation.SpendLock
-import com.secretarrow.flap.automation.TaskConfig
-import com.secretarrow.flap.automation.TaskConfigStore
 import com.secretarrow.flap.automation.TaskContext
 import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.automation.TaskOutcome
-import com.secretarrow.flap.automation.TaskRuntime
 import com.secretarrow.flap.core.data.db.AutomationLogDao
 import com.secretarrow.flap.core.data.db.AutomationLogEntity
 import com.secretarrow.flap.core.data.db.FaucetClaimDao
 import com.secretarrow.flap.core.data.db.FaucetClaimEntity
-import com.secretarrow.flap.core.data.db.SessionDao
 import com.secretarrow.flap.core.data.db.SessionEntity
-import com.secretarrow.flap.core.data.db.TransactionDao
-import com.secretarrow.flap.core.data.db.TransactionEntity
 import com.secretarrow.flap.core.data.model.ClaimEligibility
 import com.secretarrow.flap.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flap.core.data.model.ClaimRecord
@@ -121,8 +115,7 @@ class FakeFaucetRepository : FaucetRepository {
 class FakeAutomationLogDao : AutomationLogDao {
     val rows = mutableListOf<AutomationLogEntity>()
 
-    override fun observeRecent(limit: Int): Flow<List<AutomationLogEntity>> =
-        MutableStateFlow(rows.toList()).map { it.take(limit) }
+    override fun observeRecent(limit: Int): Flow<List<AutomationLogEntity>> = MutableStateFlow(rows.toList()).map { it.take(limit) }
 
     override suspend fun insert(entry: AutomationLogEntity): Long {
         rows += entry
@@ -137,7 +130,10 @@ class FakeAutomationLogDao : AutomationLogDao {
 
     override suspend fun oksSince(since: Long): Int = rows.count { it.level == "OK" && it.atEpochMs >= since }
 
-    override fun observeForTask(taskId: String, limit: Int): Flow<List<AutomationLogEntity>> =
+    override fun observeForTask(
+        taskId: String,
+        limit: Int,
+    ): Flow<List<AutomationLogEntity>> =
         MutableStateFlow(rows.toList()).map { list ->
             list.filter { it.taskId == taskId }.sortedByDescending { it.atEpochMs }.take(limit)
         }
@@ -156,18 +152,16 @@ class FakeFaucetClaimDao : FaucetClaimDao {
 
     override suspend fun get(id: Long): FaucetClaimEntity? = rows.value.firstOrNull { it.id == id }
 
-    override fun observeForAccount(accountId: String): Flow<List<FaucetClaimEntity>> =
-        rows.map { list -> list.filter { it.accountId == accountId }.sortedByDescending { it.requestedAtEpochMs } }
+    override fun observeForAccount(accountId: String): Flow<List<FaucetClaimEntity>> = rows.map { list -> list.filter { it.accountId == accountId }.sortedByDescending { it.requestedAtEpochMs } }
 
-    override fun observeAll(): Flow<List<FaucetClaimEntity>> =
-        rows.map { list -> list.sortedByDescending { it.requestedAtEpochMs } }
+    override fun observeAll(): Flow<List<FaucetClaimEntity>> = rows.map { list -> list.sortedByDescending { it.requestedAtEpochMs } }
 
     override suspend fun latestUnreconciled(accountId: String): FaucetClaimEntity? =
-        rows.value.filter { it.accountId == accountId && it.outcomeKind == "Unknown" && !it.reconciled }
+        rows.value
+            .filter { it.accountId == accountId && it.outcomeKind == "Unknown" && !it.reconciled }
             .maxByOrNull { it.requestedAtEpochMs }
 
-    override suspend fun allUnreconciled(): List<FaucetClaimEntity> =
-        rows.value.filter { it.outcomeKind == "Unknown" && !it.reconciled }.sortedBy { it.requestedAtEpochMs }
+    override suspend fun allUnreconciled(): List<FaucetClaimEntity> = rows.value.filter { it.outcomeKind == "Unknown" && !it.reconciled }.sortedBy { it.requestedAtEpochMs }
 
     override suspend fun markReconciled(id: Long) {
         rows.value = rows.value.map { if (it.id == id) it.copy(reconciled = true) else it }
@@ -179,14 +173,11 @@ class FakeFaucetClaimDao : FaucetClaimDao {
 
     override suspend fun countForAccount(accountId: String): Int = rows.value.count { it.accountId == accountId }
 
-    override suspend fun grantedCountForAccount(accountId: String): Int =
-        rows.value.count { it.accountId == accountId && it.outcomeKind == "Granted" }
+    override suspend fun grantedCountForAccount(accountId: String): Int = rows.value.count { it.accountId == accountId && it.outcomeKind == "Granted" }
 
-    override suspend fun grantedFlopTotal(accountId: String): Long =
-        rows.value.filter { it.accountId == accountId && it.outcomeKind == "Granted" }.sumOf { it.amountFlop ?: 0L }
+    override suspend fun grantedFlopTotal(accountId: String): Long = rows.value.filter { it.accountId == accountId && it.outcomeKind == "Granted" }.sumOf { it.amountFlop ?: 0L }
 
-    override suspend fun latestForAccount(accountId: String): FaucetClaimEntity? =
-        rows.value.filter { it.accountId == accountId }.maxByOrNull { it.requestedAtEpochMs }
+    override suspend fun latestForAccount(accountId: String): FaucetClaimEntity? = rows.value.filter { it.accountId == accountId }.maxByOrNull { it.requestedAtEpochMs }
 
     override suspend fun deleteForAccount(accountId: String) {
         rows.value = rows.value.filterNot { it.accountId == accountId }
@@ -304,8 +295,7 @@ class FaucetTasksTest {
 
     private fun statusVerifyTask() = FaucetStatusVerifyTask(claimDao, faucetRepository, transactionDao, notifier)
 
-    private fun refillTask() =
-        RefillCheckTask(walletRepository, faucetRepository, settingsRepository, claimDao, sessionDao, claimExecutor(), notifier)
+    private fun refillTask() = RefillCheckTask(walletRepository, faucetRepository, settingsRepository, claimDao, sessionDao, claimExecutor(), notifier)
 
     // ------------------------------------------------------------------
     // FaucetClaimTask
@@ -534,7 +524,9 @@ class FaucetTasksTest {
     fun balanceCheck_refreshCalledAndReportsFreeReservedNonce() =
         runTest {
             withWallet(10.0)
-            walletRepository.nextBalance = com.secretarrow.flap.testing.testBalance(free = "7.5", reserved = "0.25")
+            walletRepository.nextBalance =
+                com.secretarrow.flap.testing
+                    .testBalance(free = "7.5", reserved = "0.25")
             val outcome = balanceTask().execute(context)
             assertTrue("expected Ok, got $outcome", outcome is TaskOutcome.Ok)
             val ok = outcome as TaskOutcome.Ok
@@ -549,7 +541,9 @@ class FaucetTasksTest {
             withWallet(10.0)
             settingsRepository.flow.value =
                 settingsRepository.flow.value.copy(lowBalanceThresholdFlop = 1.0)
-            walletRepository.nextBalance = com.secretarrow.flap.testing.testBalance(free = "0.4")
+            walletRepository.nextBalance =
+                com.secretarrow.flap.testing
+                    .testBalance(free = "0.4")
             val outcome = balanceTask().execute(context)
             assertTrue(outcome is TaskOutcome.Ok)
             val n = notifier.posted.single { it.category == NotifCategory.WALLET_BALANCE }

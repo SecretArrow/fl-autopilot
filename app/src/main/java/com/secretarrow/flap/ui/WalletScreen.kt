@@ -32,10 +32,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.secretarrow.flap.core.designsystem.AddressChip
 import com.secretarrow.flap.core.designsystem.BannerSeverity
-import com.secretarrow.flap.core.designsystem.EmptyState
 import com.secretarrow.flap.core.designsystem.FlButton
 import com.secretarrow.flap.core.designsystem.FlOutlinedButton
-import com.secretarrow.flap.core.designsystem.FlTextButton
 import com.secretarrow.flap.core.designsystem.InlineBanner
 import com.secretarrow.flap.core.designsystem.LoadingState
 import com.secretarrow.flap.core.designsystem.QrCode
@@ -102,7 +100,9 @@ private fun Onboarding(
             modifier
                 .fillMaxSize()
                 .testTag("walletOnboarding"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -196,7 +196,9 @@ private fun FreshPhraseScreen(
             modifier
                 .fillMaxSize()
                 .testTag("walletFreshPhrase"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
@@ -272,7 +274,9 @@ private fun WalletMain(
             modifier
                 .fillMaxSize()
                 .testTag("wallet"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         state.message?.let {
@@ -306,8 +310,20 @@ private fun WalletMain(
                         AddressChip(address = wallet.address, onCopy = { copyToClipboard(context, it) })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Value("Free", wallet.balance?.freeFlop?.toDoubleOrNull()?.let { UiFormatting.formatFlop(it) } ?: "—")
-                        Value("Reserved", wallet.balance?.reservedFlop?.toDoubleOrNull()?.let { UiFormatting.formatFlop(it) } ?: "—")
+                        Value(
+                            "Free",
+                            wallet.balance
+                                ?.freeFlop
+                                ?.toDoubleOrNull()
+                                ?.let { UiFormatting.formatFlop(it) } ?: "—",
+                        )
+                        Value(
+                            "Reserved",
+                            wallet.balance
+                                ?.reservedFlop
+                                ?.toDoubleOrNull()
+                                ?.let { UiFormatting.formatFlop(it) } ?: "—",
+                        )
                         Value("Nonce", wallet.balance?.nonce?.toString() ?: "—")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -393,7 +409,10 @@ private fun WalletMain(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    FlOutlinedButton(text = "Delete wallet", onClick = { showDelete = true; deleteText = "" })
+                    FlOutlinedButton(text = "Delete wallet", onClick = {
+                        showDelete = true
+                        deleteText = ""
+                    })
                 }
             }
         }
@@ -409,7 +428,10 @@ private fun WalletMain(
                 OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text("Name") })
             },
             confirmButton = {
-                TextButton(onClick = { showRename = false; onRename(newName.trim()) }) { Text("Rename") }
+                TextButton(onClick = {
+                    showRename = false
+                    onRename(newName.trim())
+                }) { Text("Rename") }
             },
             dismissButton = { TextButton(onClick = { showRename = false }) { Text("Cancel") } },
         )
@@ -432,7 +454,10 @@ private fun WalletMain(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { showBackup = false; onCreateBackup(passphrase) },
+                    onClick = {
+                        showBackup = false
+                        onCreateBackup(passphrase)
+                    },
                     enabled = passphrase.length >= 4,
                 ) { Text("Seal backup") }
             },
@@ -441,7 +466,10 @@ private fun WalletMain(
     }
     if (showDelete) {
         AlertDialog(
-            onDismissRequest = { showDelete = false; deleteText = "" },
+            onDismissRequest = {
+                showDelete = false
+                deleteText = ""
+            },
             title = { Text("Delete wallet?") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -456,11 +484,20 @@ private fun WalletMain(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { showDelete = false; deleteText = ""; onDeleteWallet() },
+                    onClick = {
+                        showDelete = false
+                        deleteText = ""
+                        onDeleteWallet()
+                    },
                     enabled = deleteText == "DELETE",
                 ) { Text("Delete forever") }
             },
-            dismissButton = { TextButton(onClick = { showDelete = false; deleteText = "" }) { Text("Cancel") } },
+            dismissButton = {
+                TextButton(onClick = {
+                    showDelete = false
+                    deleteText = ""
+                }) { Text("Cancel") }
+            },
         )
     }
 }

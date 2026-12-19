@@ -90,7 +90,9 @@ class DashboardViewModel
 
         private val recentLog: StateFlow<List<DashboardLogRow>> =
             logDao.observeRecent(limit = 10).map { rows -> rows.map { it.toRow() } }.stateIn(
-                viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList(),
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
+                emptyList(),
             )
 
         private data class Pane(
@@ -102,11 +104,11 @@ class DashboardViewModel
         )
 
         private val pane: StateFlow<Pane> =
-            combine(recentLog, stats, refreshingBalance, message, error) {
-                    log, stats, refreshing, message, error ->
+            combine(recentLog, stats, refreshingBalance, message, error) { log, stats, refreshing, message, error ->
                 Pane(log, stats, refreshing, message, error)
             }.stateIn(
-                viewModelScope, SharingStarted.WhileSubscribed(5_000),
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
                 Pane(emptyList(), DashboardStats(), false, null, null),
             )
 
@@ -128,7 +130,8 @@ class DashboardViewModel
             ) { serviceState, wallet, network, pending, master ->
                 Core(serviceState, wallet, network, pending, master)
             }.stateIn(
-                viewModelScope, SharingStarted.WhileSubscribed(5_000),
+                viewModelScope,
+                SharingStarted.WhileSubscribed(5_000),
                 Core(AutopilotService.State.STOPPED, null, NetworkHealth(), emptyList(), true),
             )
 
@@ -179,17 +182,26 @@ class DashboardViewModel
 
         /** Starts the autopilot foreground service. */
         fun startService() {
-            runAction { serviceController.start(); "Automation started" }
+            runAction {
+                serviceController.start()
+                "Automation started"
+            }
         }
 
         /** Pauses the running service (keeps the process alive). */
         fun pauseService() {
-            runAction { serviceController.pause(); "Automation paused" }
+            runAction {
+                serviceController.pause()
+                "Automation paused"
+            }
         }
 
         /** Resumes a paused service. */
         fun resumeService() {
-            runAction { serviceController.resume(); "Automation resumed" }
+            runAction {
+                serviceController.resume()
+                "Automation resumed"
+            }
         }
 
         /**
@@ -200,7 +212,10 @@ class DashboardViewModel
         fun stopServiceConfirmed() {
             viewModelScope.launch {
                 runCatching { configStore.setMasterEnabled(false) }
-                runAction { serviceController.stop(); "Automation stopped" }
+                runAction {
+                    serviceController.stop()
+                    "Automation stopped"
+                }
             }
         }
 

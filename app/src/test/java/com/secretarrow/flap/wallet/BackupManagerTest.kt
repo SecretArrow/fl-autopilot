@@ -12,6 +12,7 @@ import com.secretarrow.flap.core.data.db.BackupRegistryEntity
 import com.secretarrow.flap.core.data.model.WalletAccount
 import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.core.util.BackupExporter
+import com.secretarrow.flap.testing.TEST_MNEMONIC_12
 import java.io.File
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -31,7 +32,6 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import com.secretarrow.flap.testing.TEST_MNEMONIC_12
 
 // ---------------------------------------------------------------------------
 // In-memory fakes (FakeCryptoVault pattern from app/src/test/.../testing/Fakes.kt)
@@ -220,11 +220,19 @@ class BackupManagerTest {
         runTest {
             walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
-            assertTrue(registryDao.rows.value.single().verified)
+            assertTrue(
+                registryDao.rows.value
+                    .single()
+                    .verified,
+            )
             assertEquals(64, backup.sha256.length)
 
             // Delete the wallet, then restore from the sealed file.
-            walletRepository.delete(walletRepository.accountsFlow.value.single().id)
+            walletRepository.delete(
+                walletRepository.accountsFlow.value
+                    .single()
+                    .id,
+            )
             assertTrue(walletRepository.accountsFlow.value.isEmpty())
 
             val body = File(File(context.filesDir, "backups"), backup.fileName).readText()
@@ -285,7 +293,11 @@ class BackupManagerTest {
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val body = File(File(context.filesDir, "backups"), backup.fileName).readText()
             // Swap the stored wallet for a DIFFERENT one.
-            walletRepository.delete(walletRepository.accountsFlow.value.single().id)
+            walletRepository.delete(
+                walletRepository.accountsFlow.value
+                    .single()
+                    .id,
+            )
             walletRepository.importWallet("Autopilot Wallet", OTHER_MNEMONIC)
             val before = walletRepository.accountsFlow.value.single()
 
@@ -293,7 +305,12 @@ class BackupManagerTest {
             assertTrue(result.isFailure)
             assertEquals("a different wallet exists; remove it in Security Center first", result.exceptionOrNull()?.message)
             // The existing wallet was NOT replaced.
-            assertEquals(before.id, walletRepository.accountsFlow.value.single().id)
+            assertEquals(
+                before.id,
+                walletRepository.accountsFlow.value
+                    .single()
+                    .id,
+            )
         }
 
     @Test
@@ -302,7 +319,11 @@ class BackupManagerTest {
             walletRepository.importWallet("Autopilot Wallet", TEST_MNEMONIC_12)
             val backup = backupManager.createEncryptedBackup(PASSPHRASE, "MANUAL").getOrThrow()
             val body = File(File(context.filesDir, "backups"), backup.fileName).readText()
-            walletRepository.delete(walletRepository.accountsFlow.value.single().id)
+            walletRepository.delete(
+                walletRepository.accountsFlow.value
+                    .single()
+                    .id,
+            )
 
             val restore = backupManager.restoreFromBackup(body, PASSPHRASE).getOrThrow()
             assertTrue(restore.imported)

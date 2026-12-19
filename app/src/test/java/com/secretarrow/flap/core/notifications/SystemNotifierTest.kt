@@ -32,11 +32,9 @@ class FakeNotificationHistoryDao : NotificationHistoryDao {
     val prunedKeeping = mutableListOf<Int>()
     val cleared = mutableListOf<Unit>()
 
-    override fun observeRecent(limit: Int): Flow<List<NotificationHistoryEntity>> =
-        rows.map { list -> list.sortedByDescending { it.postedAtEpochMs }.take(limit) }
+    override fun observeRecent(limit: Int): Flow<List<NotificationHistoryEntity>> = rows.map { list -> list.sortedByDescending { it.postedAtEpochMs }.take(limit) }
 
-    override suspend fun recent(limit: Int): List<NotificationHistoryEntity> =
-        rows.value.sortedByDescending { it.postedAtEpochMs }.take(limit)
+    override suspend fun recent(limit: Int): List<NotificationHistoryEntity> = rows.value.sortedByDescending { it.postedAtEpochMs }.take(limit)
 
     override suspend fun insert(entry: NotificationHistoryEntity): Long {
         val id = nextId++
@@ -141,68 +139,87 @@ class SystemNotifierTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun post_persistsHistoryEvenWhenSystemNotificationSuppressed() = runTest {
-        // Default prefs, no permission grant → system notification suppressed.
-        settingsWith(faucet = NotificationCategoryPrefs(enabled = false))
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 0),
-            "Faucet claim granted",
-            "Granted 10 FLOP",
-            NotifDeeplinks.DASHBOARD,
-        )
-        val rows = dao.rows.value
-        assertEquals(1, rows.size)
-        assertEquals("FAUCET", rows.first().category)
-        assertEquals("Faucet claim granted", rows.first().title)
-        assertEquals(NotifDeeplinks.DASHBOARD, rows.first().deeplink)
-    }
+    fun post_persistsHistoryEvenWhenSystemNotificationSuppressed() =
+        runTest {
+            // Default prefs, no permission grant → system notification suppressed.
+            settingsWith(faucet = NotificationCategoryPrefs(enabled = false))
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 0),
+                "Faucet claim granted",
+                "Granted 10 FLOP",
+                NotifDeeplinks.DASHBOARD,
+            )
+            val rows = dao.rows.value
+            assertEquals(1, rows.size)
+            assertEquals("FAUCET", rows.first().category)
+            assertEquals("Faucet claim granted", rows.first().title)
+            assertEquals(NotifDeeplinks.DASHBOARD, rows.first().deeplink)
+        }
 
     @Test
-    fun post_redactsHistoryBodyWhenShowSensitiveInfoDisabled() = runTest {
-        settingsWith(faucet = NotificationCategoryPrefs(showSensitiveInfo = false))
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 1),
-            "Faucet claim granted",
-            "Granted 10 FLOP to $address",
-            NotifDeeplinks.DASHBOARD,
-        )
-        val expected = address.take(6) + "…" + address.takeLast(6)
-        assertEquals("Granted N FLOP to $expected", dao.rows.value.first().body)
-    }
+    fun post_redactsHistoryBodyWhenShowSensitiveInfoDisabled() =
+        runTest {
+            settingsWith(faucet = NotificationCategoryPrefs(showSensitiveInfo = false))
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 1),
+                "Faucet claim granted",
+                "Granted 10 FLOP to $address",
+                NotifDeeplinks.DASHBOARD,
+            )
+            val expected = address.take(6) + "…" + address.takeLast(6)
+            assertEquals(
+                "Granted N FLOP to $expected",
+                dao.rows.value
+                    .first()
+                    .body,
+            )
+        }
 
     @Test
-    fun post_keepsSensitiveInfoWhenEnabled() = runTest {
-        settingsWith(faucet = NotificationCategoryPrefs(showSensitiveInfo = true))
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 2),
-            "Faucet claim granted",
-            "Granted 10 FLOP to $address",
-            NotifDeeplinks.DASHBOARD,
-        )
-        assertEquals("Granted 10 FLOP to $address", dao.rows.value.first().body)
-    }
+    fun post_keepsSensitiveInfoWhenEnabled() =
+        runTest {
+            settingsWith(faucet = NotificationCategoryPrefs(showSensitiveInfo = true))
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 2),
+                "Faucet claim granted",
+                "Granted 10 FLOP to $address",
+                NotifDeeplinks.DASHBOARD,
+            )
+            assertEquals(
+                "Granted 10 FLOP to $address",
+                dao.rows.value
+                    .first()
+                    .body,
+            )
+        }
 
     // ------------------------------------------------------------------
     // failuresOnly
     // ------------------------------------------------------------------
 
     @Test
-    fun post_failuresOnlyStillLogsSuccessTitlesToHistory() = runTest {
-        settingsWith(faucet = NotificationCategoryPrefs(failuresOnly = true))
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 3),
-            "Faucet claim granted",
-            "Granted 10 FLOP",
-            NotifDeeplinks.DASHBOARD,
-        )
-        // Suppression only affects the system notification; history keeps the event.
-        assertEquals(1, dao.rows.value.size)
-        assertEquals("Faucet claim granted", dao.rows.value.first().title)
-    }
+    fun post_failuresOnlyStillLogsSuccessTitlesToHistory() =
+        runTest {
+            settingsWith(faucet = NotificationCategoryPrefs(failuresOnly = true))
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 3),
+                "Faucet claim granted",
+                "Granted 10 FLOP",
+                NotifDeeplinks.DASHBOARD,
+            )
+            // Suppression only affects the system notification; history keeps the event.
+            assertEquals(1, dao.rows.value.size)
+            assertEquals(
+                "Faucet claim granted",
+                dao.rows.value
+                    .first()
+                    .title,
+            )
+        }
 
     @Test
     fun failPrefixConvention_isDetectedOnTitleAndBody() {
@@ -220,86 +237,99 @@ class SystemNotifierTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun post_quietHoursSuppressesSystemNotificationButNotHistory() = runTest {
-        settingsWith(
-            quiet = {
-                copy(quietHoursEnabled = true, quietStartHour = 0, quietEndHour = 23)
-            },
-        )
-        assertTrue(
-            NotificationTiming.isQuietHours(settings.flow.value.notifications, LocalTime.of(12, 0)),
-        )
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 4),
-            "Faucet claim granted",
-            "Granted 10 FLOP",
-            NotifDeeplinks.DASHBOARD,
-        )
-        assertEquals("quiet hours must not lose the history row", 1, dao.rows.value.size)
-    }
+    fun post_quietHoursSuppressesSystemNotificationButNotHistory() =
+        runTest {
+            settingsWith(
+                quiet = {
+                    copy(quietHoursEnabled = true, quietStartHour = 0, quietEndHour = 23)
+                },
+            )
+            assertTrue(
+                NotificationTiming.isQuietHours(settings.flow.value.notifications, LocalTime.of(12, 0)),
+            )
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 4),
+                "Faucet claim granted",
+                "Granted 10 FLOP",
+                NotifDeeplinks.DASHBOARD,
+            )
+            assertEquals("quiet hours must not lose the history row", 1, dao.rows.value.size)
+        }
 
     @Test
-    fun post_outsideQuietHoursIsNotSuppressedByTiming() = runTest {
-        settingsWith(quiet = { copy(quietHoursEnabled = true, quietStartHour = 23, quietEndHour = 7) })
-        assertFalse(
-            NotificationTiming.isQuietHours(settings.flow.value.notifications, LocalTime.of(12, 0)),
-        )
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 5),
-            "Faucet claim granted",
-            "Granted 10 FLOP",
-            NotifDeeplinks.DASHBOARD,
-        )
-        assertEquals(1, dao.rows.value.size)
-    }
+    fun post_outsideQuietHoursIsNotSuppressedByTiming() =
+        runTest {
+            settingsWith(quiet = { copy(quietHoursEnabled = true, quietStartHour = 23, quietEndHour = 7) })
+            assertFalse(
+                NotificationTiming.isQuietHours(settings.flow.value.notifications, LocalTime.of(12, 0)),
+            )
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 5),
+                "Faucet claim granted",
+                "Granted 10 FLOP",
+                NotifDeeplinks.DASHBOARD,
+            )
+            assertEquals(1, dao.rows.value.size)
+        }
 
     // ------------------------------------------------------------------
     // Per-category prefs
     // ------------------------------------------------------------------
 
     @Test
-    fun post_disabledCategoryIsSuppressedButStillLogged() = runTest {
-        settingsWith(faucet = NotificationCategoryPrefs(enabled = false))
-        notifier.post(
-            NotifCategory.FAUCET,
-            NotifIds.eventId(NotifCategory.FAUCET, 6),
-            "Faucet claim granted",
-            "Granted 10 FLOP",
-            NotifDeeplinks.DASHBOARD,
-        )
-        assertEquals("a disabled category must still log history", 1, dao.rows.value.size)
-    }
+    fun post_disabledCategoryIsSuppressedButStillLogged() =
+        runTest {
+            settingsWith(faucet = NotificationCategoryPrefs(enabled = false))
+            notifier.post(
+                NotifCategory.FAUCET,
+                NotifIds.eventId(NotifCategory.FAUCET, 6),
+                "Faucet claim granted",
+                "Granted 10 FLOP",
+                NotifDeeplinks.DASHBOARD,
+            )
+            assertEquals("a disabled category must still log history", 1, dao.rows.value.size)
+        }
 
     // ------------------------------------------------------------------
     // NotificationCenter facade
     // ------------------------------------------------------------------
 
     @Test
-    fun notificationCenter_markReadMarkAllReadClear() = runTest {
-        val center = NotificationCenter(dao)
-        notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 0), "Task done", "ok", NotifDeeplinks.DASHBOARD)
-        notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 1), "Task failed", "bad", NotifDeeplinks.DASHBOARD)
-        assertEquals(2, dao.rows.value.count { !it.read })
-        center.markRead(dao.rows.value.first().id)
-        assertEquals(1, dao.rows.value.count { !it.read })
-        center.markAllRead()
-        assertEquals(0, dao.rows.value.count { !it.read })
-        center.clear()
-        assertTrue(dao.cleared.isNotEmpty())
-        assertTrue(dao.rows.value.isEmpty())
-    }
+    fun notificationCenter_markReadMarkAllReadClear() =
+        runTest {
+            val center = NotificationCenter(dao)
+            notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 0), "Task done", "ok", NotifDeeplinks.DASHBOARD)
+            notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 1), "Task failed", "bad", NotifDeeplinks.DASHBOARD)
+            assertEquals(2, dao.rows.value.count { !it.read })
+            center.markRead(
+                dao.rows.value
+                    .first()
+                    .id,
+            )
+            assertEquals(1, dao.rows.value.count { !it.read })
+            center.markAllRead()
+            assertEquals(0, dao.rows.value.count { !it.read })
+            center.clear()
+            assertTrue(dao.cleared.isNotEmpty())
+            assertTrue(dao.rows.value.isEmpty())
+        }
 
     @Test
-    fun notificationCenter_unreadCountReflectsRows() = runTest {
-        val center = NotificationCenter(dao)
-        notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 2), "Task done", "ok", NotifDeeplinks.DASHBOARD)
-        notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 3), "Task done", "ok", NotifDeeplinks.DASHBOARD)
-        assertEquals(2, center.unreadCount.first())
-        center.markRead(dao.rows.value.first().id)
-        assertEquals(1, center.unreadCount.first())
-    }
+    fun notificationCenter_unreadCountReflectsRows() =
+        runTest {
+            val center = NotificationCenter(dao)
+            notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 2), "Task done", "ok", NotifDeeplinks.DASHBOARD)
+            notifier.post(NotifCategory.AUTOMATION, NotifIds.eventId(NotifCategory.AUTOMATION, 3), "Task done", "ok", NotifDeeplinks.DASHBOARD)
+            assertEquals(2, center.unreadCount.first())
+            center.markRead(
+                dao.rows.value
+                    .first()
+                    .id,
+            )
+            assertEquals(1, center.unreadCount.first())
+        }
 
     // ------------------------------------------------------------------
     // NotifIds scheme

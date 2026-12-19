@@ -15,6 +15,8 @@ class AiVerifierAdapter
     constructor(
         private val verifier: PromptAiVerifier,
     ) : AiTextVerifier {
-        override suspend fun assessSimilarity(a: String, b: String): SimilarityVerdict? =
-            verifier.assessSimilarity(a, b)
+        override suspend fun assessSimilarity(
+            a: String,
+            b: String,
+        ): SimilarityVerdict? = verifier.assessSimilarity(a, b)
     }

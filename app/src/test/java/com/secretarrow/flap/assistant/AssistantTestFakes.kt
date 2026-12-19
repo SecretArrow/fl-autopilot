@@ -22,7 +22,7 @@ import com.secretarrow.flap.engine.FakeVoucherDao
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/**
+/*
  * Fakes for the assistant tests. Reuses the shared engine/test doubles
  * wherever they exist; ONLY the assistant-specific seams
  * ([AssistantScheduler], [AssistantServiceController]) and a scriptable
@@ -117,7 +117,9 @@ class FakeNetworkHealthDao : com.secretarrow.flap.core.data.db.NetworkHealthDao 
 fun newTestNetworkMonitor(health: NetworkHealth): com.secretarrow.flap.engine.NetworkMonitor {
     val monitor =
         com.secretarrow.flap.engine.NetworkMonitor(
-            context = androidx.test.core.app.ApplicationProvider.getApplicationContext(),
+            context =
+                androidx.test.core.app.ApplicationProvider
+                    .getApplicationContext(),
             networkHealthDao = FakeNetworkHealthDao(),
             ioDispatcher = kotlinx.coroutines.Dispatchers.Unconfined,
         )

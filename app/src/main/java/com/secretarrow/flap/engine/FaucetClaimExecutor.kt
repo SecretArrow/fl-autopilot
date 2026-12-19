@@ -29,7 +29,9 @@ internal const val DEEPLINK_FAUCET: String = "flap://faucet"
  */
 sealed interface ClaimExecution {
     /** Locally not eligible: nothing was signed and nothing was POSTed. */
-    data class Ineligible(val eligibility: ClaimEligibility) : ClaimExecution
+    data class Ineligible(
+        val eligibility: ClaimEligibility,
+    ) : ClaimExecution
 
     /** Granted: the amount is landing on-chain and the grant was persisted. */
     data class Granted(
@@ -38,13 +40,19 @@ sealed interface ClaimExecution {
     ) : ClaimExecution
 
     /** Definitive refusal (cooldown, empty pool, daily cap, spend gate, …). */
-    data class Refused(val reason: String) : ClaimExecution
+    data class Refused(
+        val reason: String,
+    ) : ClaimExecution
 
     /** Captcha-gated pool: the official web faucet must complete the flow. */
-    data class RequiresWeb(val reason: String) : ClaimExecution
+    data class RequiresWeb(
+        val reason: String,
+    ) : ClaimExecution
 
     /** Ambiguous (timeout / 5xx): the receipt is held for reconciliation. */
-    data class Pending(val record: ClaimRecord) : ClaimExecution
+    data class Pending(
+        val record: ClaimRecord,
+    ) : ClaimExecution
 
     /** The pipeline threw; terminal=true means retrying cannot help. */
     data class Failed(
@@ -150,8 +158,7 @@ class FaucetClaimExecutorImpl
          * claim pipeline ("Faucet chain identity mismatch"): retrying cannot
          * help until the endpoint situation changes, so it maps to terminal.
          */
-        private fun isChainIdentityFailure(e: Exception): Boolean =
-            e is FlCoreException && e.message?.contains("identity mismatch", ignoreCase = true) == true
+        private fun isChainIdentityFailure(e: Exception): Boolean = e is FlCoreException && e.message?.contains("identity mismatch", ignoreCase = true) == true
     }
 
 /**
@@ -183,5 +190,4 @@ internal suspend fun recordFaucetGrant(
 }
 
 /** Whole amounts drop the ".0"; fractional ones keep their decimals. */
-internal fun formatAmount(flop: Double): String =
-    if (flop.isFinite() && flop == flop.toLong().toDouble()) flop.toLong().toString() else flop.toString()
+internal fun formatAmount(flop: Double): String = if (flop.isFinite() && flop == flop.toLong().toDouble()) flop.toLong().toString() else flop.toString()

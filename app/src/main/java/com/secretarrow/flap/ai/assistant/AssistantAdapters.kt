@@ -19,14 +19,14 @@ class AssistantSchedulerAdapter
     constructor(
         private val engine: SchedulerEngine,
     ) : AssistantScheduler {
-    override suspend fun runNow(taskId: TaskId): TaskOutcome = engine.runNow(taskId)
+        override suspend fun runNow(taskId: TaskId): TaskOutcome = engine.runNow(taskId)
 
-    override suspend fun startAll() = engine.startAll()
+        override suspend fun startAll() = engine.startAll()
 
-    override suspend fun stopAll() = engine.stopAll()
+        override suspend fun stopAll() = engine.stopAll()
 
-    override suspend fun resumeAutoPaused(taskId: TaskId) = engine.resumeAutoPaused(taskId)
-}
+        override suspend fun resumeAutoPaused(taskId: TaskId) = engine.resumeAutoPaused(taskId)
+    }
 
 /**
  * Thin adapter delegating [AssistantServiceController] to the real
@@ -39,14 +39,14 @@ class AssistantServiceControllerAdapter
     constructor(
         private val controller: ServiceController,
     ) : AssistantServiceController {
-    override fun start() = controller.start()
+        override fun start() = controller.start()
 
-    override fun pause() = controller.pause()
+        override fun pause() = controller.pause()
 
-    override fun resume() = controller.resume()
+        override fun resume() = controller.resume()
 
-    override fun stop() = controller.stop()
+        override fun stop() = controller.stop()
 
-    override val state: String
-        get() = AutopilotService.state.value.name
-}
+        override val state: String
+            get() = AutopilotService.state.value.name
+    }

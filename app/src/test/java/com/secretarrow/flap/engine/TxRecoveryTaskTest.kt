@@ -1,7 +1,6 @@
 package com.secretarrow.flap.engine
 
 import com.secretarrow.flap.automation.TaskContext
-import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.automation.TaskOutcome
 import com.secretarrow.flap.automation.model.SessionStatus
 import com.secretarrow.flap.automation.model.TxKind
@@ -9,15 +8,14 @@ import com.secretarrow.flap.automation.model.VoucherStatus
 import com.secretarrow.flap.core.data.db.FaucetClaimEntity
 import com.secretarrow.flap.core.data.db.SessionEntity
 import com.secretarrow.flap.core.data.db.TransactionEntity
-import com.secretarrow.flap.core.data.db.VoucherEntity
 import com.secretarrow.flap.core.data.model.AccountBalance
 import com.secretarrow.flap.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flap.core.notifications.NOTIF_FAIL_PREFIX
 import com.secretarrow.flap.core.notifications.NotifCategory
 import com.secretarrow.flap.core.notifications.NotifDeeplinks
+import com.secretarrow.flap.testing.FakeWalletRepository
 import com.secretarrow.flap.testing.TEST_ADDRESS
 import com.secretarrow.flap.testing.testWalletAccount
-import com.secretarrow.flap.testing.FakeWalletRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -250,7 +248,12 @@ class TxRecoveryTaskTest {
             voucherSummaryReader.total = 5.0
             val outcome = task().execute(context)
             assertTrue(outcome is TaskOutcome.Skipped)
-            assertEquals(SessionStatus.RUNNING.name, sessionDao.rows.value.first { it.id == 9L }.status)
+            assertEquals(
+                SessionStatus.RUNNING.name,
+                sessionDao.rows.value
+                    .first { it.id == 9L }
+                    .status,
+            )
         }
 
     @Test
@@ -260,7 +263,12 @@ class TxRecoveryTaskTest {
             voucherSummaryReader.total = null
             val outcome = task().execute(context)
             assertTrue(outcome is TaskOutcome.Skipped)
-            assertEquals(SessionStatus.RUNNING.name, sessionDao.rows.value.first { it.id == 10L }.status)
+            assertEquals(
+                SessionStatus.RUNNING.name,
+                sessionDao.rows.value
+                    .first { it.id == 10L }
+                    .status,
+            )
         }
 
     // ------------------------------------------------------------------
@@ -291,7 +299,12 @@ class TxRecoveryTaskTest {
                 )
             val outcome = task().execute(context)
             assertTrue(outcome is TaskOutcome.Ok)
-            assertEquals("Finalized", transactionDao.rows.value.first { it.id == 2L }.chainStatus)
+            assertEquals(
+                "Finalized",
+                transactionDao.rows.value
+                    .first { it.id == 2L }
+                    .chainStatus,
+            )
             assertTrue(notifier.posted.any { it.title == "Recovered: faucet grant finalized" })
         }
 
@@ -319,7 +332,12 @@ class TxRecoveryTaskTest {
                 )
             val outcome = task().execute(context)
             assertTrue(outcome is TaskOutcome.Skipped)
-            assertEquals("Included", transactionDao.rows.value.first { it.id == 3L }.chainStatus)
+            assertEquals(
+                "Included",
+                transactionDao.rows.value
+                    .first { it.id == 3L }
+                    .chainStatus,
+            )
         }
 
     // ------------------------------------------------------------------

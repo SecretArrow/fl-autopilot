@@ -23,8 +23,7 @@ object WorkScheduler {
             PeriodicWorkRequestBuilder<AutomationBackstopWorker>(15, TimeUnit.MINUTES)
                 .setConstraints(
                     Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build(),
-                )
-                .build(),
+                ).build(),
         )
     }
 }

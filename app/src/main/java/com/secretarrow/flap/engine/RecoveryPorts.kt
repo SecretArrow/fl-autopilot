@@ -7,7 +7,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 
-/**
+/*
  * Narrow, read-only chain ports consumed by the recovery engine
  * ([TxRecoveryTask]). They exist so the safety-critical recovery logic depends
  * on the smallest possible surface (and can be unit-tested with fakes) instead
@@ -68,10 +68,14 @@ class ChainBalanceReader
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : BalanceReader {
         override suspend fun balanceFlop(address: String): Double =
-            withContext(ioDispatcher) { clients.substrate.getBalance(address).freeFlop.toDouble() }
+            withContext(ioDispatcher) {
+                clients.substrate
+                    .getBalance(address)
+                    .freeFlop
+                    .toDouble()
+            }
 
-        override suspend fun nextNonce(address: String): Long =
-            withContext(ioDispatcher) { clients.substrate.nextIndex(address) }
+        override suspend fun nextNonce(address: String): Long = withContext(ioDispatcher) { clients.substrate.nextIndex(address) }
     }
 
 /** [VoucherSummaryReader] backed by the real flopmesh indexer ([ChainClients.flopmesh]). */
@@ -82,6 +86,5 @@ class ChainVoucherSummaryReader
         private val clients: ChainClients,
         @IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : VoucherSummaryReader {
-        override suspend fun voucherTotal(address: String): Double? =
-            withContext(ioDispatcher) { clients.flopmesh.voucherSummary(address)?.totalFlop }
+        override suspend fun voucherTotal(address: String): Double? = withContext(ioDispatcher) { clients.flopmesh.voucherSummary(address)?.totalFlop }
     }

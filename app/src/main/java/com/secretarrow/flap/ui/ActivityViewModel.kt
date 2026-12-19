@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -53,15 +52,18 @@ class ActivityViewModel
         private val unconfirmed = MutableStateFlow(0.0)
 
         private val transactions =
-            transactionDao.observeRecent(limit = 100)
+            transactionDao
+                .observeRecent(limit = 100)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
         private val vouchers =
-            voucherDao.observeAll()
+            voucherDao
+                .observeAll()
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
         private val rawLog =
-            logDao.observeRecent(limit = 200)
+            logDao
+                .observeRecent(limit = 200)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
         val uiState: StateFlow<ActivityUiState> =

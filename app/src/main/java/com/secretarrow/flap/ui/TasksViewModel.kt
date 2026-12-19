@@ -120,7 +120,10 @@ class TasksViewModel
         fun resetTask(taskId: TaskId) {
             viewModelScope.launch {
                 runCatching {
-                    configStore.updateConfig(taskId) { com.secretarrow.flap.automation.AutomationDefaults.config(taskId) }
+                    configStore.updateConfig(taskId) {
+                        com.secretarrow.flap.automation.AutomationDefaults
+                            .config(taskId)
+                    }
                 }
             }
         }
@@ -176,7 +179,9 @@ class TasksViewModel
                     TaskSection(category = category, title = categoryTitle(category), rows = sectionRows)
                 }
 
-        private fun defaultConfig(taskId: TaskId): TaskConfig = com.secretarrow.flap.automation.AutomationDefaults.config(taskId)
+        private fun defaultConfig(taskId: TaskId): TaskConfig =
+            com.secretarrow.flap.automation.AutomationDefaults
+                .config(taskId)
 
         private companion object {
             const val MAX_INTERVAL_SECONDS = 7 * 24 * 3_600L

@@ -65,7 +65,9 @@ fun FaucetScreen(
             modifier
                 .fillMaxSize()
                 .testTag("faucet"),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         state.feedback?.let { fb ->
@@ -228,9 +230,11 @@ private fun EligibilityCard(
                         "Eligible now — expected tier: ${e.expectedKind}."
                     } else {
                         "Not eligible: ${e.reason}" +
-                            (e.nextEligibleAtEpochMs?.let {
-                                " (${UiFormatting.formatCountdown(it, System.currentTimeMillis())})"
-                            } ?: "")
+                            (
+                                e.nextEligibleAtEpochMs?.let {
+                                    " (${UiFormatting.formatCountdown(it, System.currentTimeMillis())})"
+                                } ?: ""
+                            )
                     },
                 severity = if (e.eligible) BannerSeverity.Success else BannerSeverity.Info,
             )

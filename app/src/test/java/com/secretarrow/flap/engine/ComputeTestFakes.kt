@@ -31,7 +31,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
-/**
+/*
  * In-memory fakes for the COMPUTE engine tests: the Room DAO surfaces
  * (MinerDao/SessionDao/TransactionDao/VoucherDao), a controllable
  * [MeshApi]/[BalanceProvider], a recording Notifier and a simple
@@ -159,14 +159,11 @@ class FakeSessionDao : SessionDao {
 
     override suspend fun spendSince(since: Long): Double = rows.value.filter { it.boughtAtEpochMs >= since }.sumOf { it.escrowFlop }
 
-    override suspend fun settledSpendSince(since: Long): Double =
-        rows.value.filter { it.boughtAtEpochMs >= since && it.status == "SETTLED" }.sumOf { it.escrowFlop }
+    override suspend fun settledSpendSince(since: Long): Double = rows.value.filter { it.boughtAtEpochMs >= since && it.status == "SETTLED" }.sumOf { it.escrowFlop }
 
-    override suspend fun settledFor(miner: String): Int =
-        rows.value.count { it.minerAddress == miner && it.status == "SETTLED" }
+    override suspend fun settledFor(miner: String): Int = rows.value.count { it.minerAddress == miner && it.status == "SETTLED" }
 
-    override suspend fun failedFor(miner: String): Int =
-        rows.value.count { it.minerAddress == miner && (it.status == "FAILED" || it.status == "EXPIRED") }
+    override suspend fun failedFor(miner: String): Int = rows.value.count { it.minerAddress == miner && (it.status == "FAILED" || it.status == "EXPIRED") }
 }
 
 /** In-memory TransactionDao. */
@@ -174,8 +171,7 @@ class FakeTransactionDao : TransactionDao {
     val rows = MutableStateFlow<List<TransactionEntity>>(emptyList())
     private var nextId = 1L
 
-    override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> =
-        rows.map { list -> list.sortedByDescending { it.submittedAtEpochMs }.take(limit) }
+    override fun observeRecent(limit: Int): Flow<List<TransactionEntity>> = rows.map { list -> list.sortedByDescending { it.submittedAtEpochMs }.take(limit) }
 
     override suspend fun get(id: Long): TransactionEntity? = rows.value.firstOrNull { it.id == id }
 
@@ -189,14 +185,11 @@ class FakeTransactionDao : TransactionDao {
         insert(tx)
     }
 
-    override suspend fun spentSince(since: Long): Double =
-        rows.value.filter { it.direction == "OUTBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
+    override suspend fun spentSince(since: Long): Double = rows.value.filter { it.direction == "OUTBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
 
-    override suspend fun receivedSince(since: Long): Double =
-        rows.value.filter { it.direction == "INBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
+    override suspend fun receivedSince(since: Long): Double = rows.value.filter { it.direction == "INBOUND" && it.submittedAtEpochMs >= since }.sumOf { it.amountFlop }
 
-    override suspend fun unfinalizedGrants(): List<TransactionEntity> =
-        rows.value.filter { it.kind == "FAUCET_GRANT" && it.chainStatus != "Finalized" && it.finalizedAtEpochMs == null }
+    override suspend fun unfinalizedGrants(): List<TransactionEntity> = rows.value.filter { it.kind == "FAUCET_GRANT" && it.chainStatus != "Finalized" && it.finalizedAtEpochMs == null }
 }
 
 /** In-memory VoucherDao. */
@@ -206,8 +199,7 @@ class FakeVoucherDao : VoucherDao {
 
     override fun observeAll(): Flow<List<VoucherEntity>> = rows
 
-    override fun observeFor(address: String): Flow<List<VoucherEntity>> =
-        rows.map { list -> list.filter { it.address == address } }
+    override fun observeFor(address: String): Flow<List<VoucherEntity>> = rows.map { list -> list.filter { it.address == address } }
 
     override suspend fun insert(voucher: VoucherEntity): Long {
         val id = if (voucher.id == 0L) nextId++ else voucher.id
@@ -219,11 +211,11 @@ class FakeVoucherDao : VoucherDao {
         insert(voucher)
     }
 
-    override suspend fun confirmedTotal(): Double =
-        rows.value.filter { it.status == "CONFIRMED" }.sumOf { it.amountFlop }
+    override suspend fun confirmedTotal(): Double = rows.value.filter { it.status == "CONFIRMED" }.sumOf { it.amountFlop }
 
     override suspend fun unconfirmedTotal(): Double =
-        rows.value.filter { it.status == "PENDING" || it.status == "ESTIMATED" || it.status == "ELIGIBLE" }
+        rows.value
+            .filter { it.status == "PENDING" || it.status == "ESTIMATED" || it.status == "ELIGIBLE" }
             .sumOf { it.amountFlop }
 
     override suspend fun lastConfirmedTotal(address: String): Double? =
@@ -297,16 +289,28 @@ class FakeTaskConfigStore : TaskConfigStore {
 
     override val states: Flow<Map<TaskId, TaskRuntime>> = runtime
 
-    override suspend fun updateConfig(taskId: TaskId, transform: (TaskConfig) -> TaskConfig) {
+    override suspend fun updateConfig(
+        taskId: TaskId,
+        transform: (TaskConfig) -> TaskConfig,
+    ) {
         val current = overrides.value[taskId] ?: AutomationDefaults_config(taskId)
         overrides.value = overrides.value + (taskId to transform(current))
     }
 
-    override suspend fun setEnabled(taskId: TaskId, enabled: Boolean) = updateConfig(taskId) { it.copy(enabled = enabled) }
+    override suspend fun setEnabled(
+        taskId: TaskId,
+        enabled: Boolean,
+    ) = updateConfig(taskId) { it.copy(enabled = enabled) }
 
-    override suspend fun setPaused(taskId: TaskId, paused: Boolean) = updateConfig(taskId) { it.copy(paused = paused) }
+    override suspend fun setPaused(
+        taskId: TaskId,
+        paused: Boolean,
+    ) = updateConfig(taskId) { it.copy(paused = paused) }
 
-    override suspend fun updateState(taskId: TaskId, transform: (TaskRuntime) -> TaskRuntime) {
+    override suspend fun updateState(
+        taskId: TaskId,
+        transform: (TaskRuntime) -> TaskRuntime,
+    ) {
         val next = transform(runtime.value[taskId] ?: TaskRuntime(taskId))
         runtime.value = runtime.value + (taskId to next)
         stateUpdates += taskId to next
@@ -325,13 +329,12 @@ class FakeTaskConfigStore : TaskConfigStore {
     override suspend fun importConfigJson(raw: String): Result<Int> = Result.success(0)
 
     private fun AutomationDefaults_config(task: TaskId): TaskConfig =
-        com.secretarrow.flap.automation.AutomationDefaults.config(task)
+        com.secretarrow.flap.automation.AutomationDefaults
+            .config(task)
 }
 
 /** Settings fake with COMPUTE-relevant defaults already applied. */
-fun computeSettings(
-    block: AppSettings.() -> AppSettings = { this },
-): AppSettings =
+fun computeSettings(block: AppSettings.() -> AppSettings = { this }): AppSettings =
     AppSettings(
         dailySpendBudgetFlop = 2.0,
         lowBalanceThresholdFlop = 1.0,

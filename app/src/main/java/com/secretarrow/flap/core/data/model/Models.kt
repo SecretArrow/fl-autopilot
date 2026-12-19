@@ -22,7 +22,6 @@ data class AccountBalance(
     val nonce: Long,
 )
 
-/** Live faucet status summarized from https://faucet.flop.network/limits. */
 // ---------------------------------------------------------------------------
 // Faucet v2 — signed agent claims (official @flop-labs/sdk contract)
 // ---------------------------------------------------------------------------

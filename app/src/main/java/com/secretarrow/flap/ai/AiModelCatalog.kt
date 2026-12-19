@@ -16,7 +16,9 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 
 /** Raised when FREE MODE is on but no usable free model exists. */
-class FreeModeNoModelAvailable(message: String) : Exception(message)
+class FreeModeNoModelAvailable(
+    message: String,
+) : Exception(message)
 
 /**
  * Model-catalog filter criteria (search/filter/sort for the model picker).
@@ -167,16 +169,16 @@ class AiModelCatalog
             val byId = free.associateBy { it.id }
             settings.perPurposeModels[purpose.name]?.let { purposeId -> if (byId[purposeId] != null) return purposeId }
             settings.defaultModelId?.let { defaultId -> if (byId[defaultId] != null) return defaultId }
-            val best = autoPick(free)
-                ?: throw FreeModeNoModelAvailable(
-                    "Free mode is ON and model $excludeModelId is unavailable; no alternative free model",
-                )
+            val best =
+                autoPick(free)
+                    ?: throw FreeModeNoModelAvailable(
+                        "Free mode is ON and model $excludeModelId is unavailable; no alternative free model",
+                    )
             return best.id
         }
 
         /** Pricing of one model for cost estimation (null when not cataloged). */
-        suspend fun pricingOf(modelId: String): Pair<Double, Double>? =
-            catalog.first().firstOrNull { it.id == modelId }?.let { it.promptPricePerMToken to it.completionPricePerMToken }
+        suspend fun pricingOf(modelId: String): Pair<Double, Double>? = catalog.first().firstOrNull { it.id == modelId }?.let { it.promptPricePerMToken to it.completionPricePerMToken }
 
         /** Auto-pick: largest context first, then newest, then id (deterministic). */
         private fun autoPick(models: List<OrModel>): OrModel? =
@@ -186,11 +188,9 @@ class AiModelCatalog
                     compareByDescending<OrModel> { it.contextLength }
                         .thenByDescending { it.createdAtEpochMs }
                         .thenBy { it.id },
-                )
-                .firstOrNull()
+                ).firstOrNull()
 
-        private fun decode(raw: String): List<OrModel> =
-            runCatching { json.decodeFromString(ListSerializer(OrModel.serializer()), raw) }.getOrNull() ?: emptyList()
+        private fun decode(raw: String): List<OrModel> = runCatching { json.decodeFromString(ListSerializer(OrModel.serializer()), raw) }.getOrNull() ?: emptyList()
 
         companion object {
             private val KEY_CATALOG = stringPreferencesKey("ai_model_catalog")

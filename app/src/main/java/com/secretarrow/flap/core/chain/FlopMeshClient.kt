@@ -8,9 +8,7 @@ import java.time.Instant
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Client for the community compute indexer (flopmesh.com) — miner discovery,
@@ -206,8 +204,7 @@ class FlopMeshClient(
     // Tolerant JSON helpers (string-or-number, wei-string aware)
     // ---------------------------------------------------------------------
 
-    private fun JsonObject.str(key: String): String? =
-        (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
+    private fun JsonObject.str(key: String): String? = (this[key] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it !is kotlinx.serialization.json.JsonNull }?.content
 
     private fun JsonObject.bool(key: String): Boolean? = str(key)?.toBooleanStrictOrNull()
 

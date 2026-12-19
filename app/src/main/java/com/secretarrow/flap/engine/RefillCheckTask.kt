@@ -54,111 +54,115 @@ class RefillCheckTask
         private val claimExecutor: FaucetClaimExecutor,
         private val notifier: Notifier,
     ) : AutomationTask {
-    override val taskId: TaskId = TaskId.REFILL_CHECK
+        override val taskId: TaskId = TaskId.REFILL_CHECK
 
-    override suspend fun execute(context: TaskContext): TaskOutcome =
-        try {
-            val account = walletRepository.activeAccount.first()
-                ?: return TaskOutcome.Skipped("no wallet")
-            val settings = settingsRepository.settings.first()
+        override suspend fun execute(context: TaskContext): TaskOutcome =
+            try {
+                val account =
+                    walletRepository.activeAccount.first()
+                        ?: return TaskOutcome.Skipped("no wallet")
+                val settings = settingsRepository.settings.first()
 
-            // Gate 1: is a refill needed at all?
-            val free = account.balance?.freeFlop?.toDoubleOrNull()
-            val threshold = settings.lowBalanceThresholdFlop
-            if (free != null && free >= threshold) {
-                return TaskOutcome.Skipped("balance above threshold")
+                // Gate 1: is a refill needed at all?
+                val free = account.balance?.freeFlop?.toDoubleOrNull()
+                val threshold = settings.lowBalanceThresholdFlop
+                if (free != null && free >= threshold) {
+                    return TaskOutcome.Skipped("balance above threshold")
+                }
+
+                // Gate 2: daily refill cap (faucet_claim Granted rows since UTC day start).
+                val dayStart = TimeUnit.MILLISECONDS.toDays(context.now()).let { it * TimeUnit.DAYS.toMillis(1) }
+                val grantedToday =
+                    claimDao
+                        .observeForAccount(account.id)
+                        .first()
+                        .count { it.outcomeKind == ClaimOutcomeKind.Granted.name && it.requestedAtEpochMs >= dayStart }
+                if (grantedToday >= settings.maxDailyRefills) {
+                    return TaskOutcome.Skipped("daily refill cap reached ($grantedToday/${settings.maxDailyRefills})")
+                }
+
+                // Gate 3: the documented spend-before-refill requirement.
+                val minimumSpend = faucetRepository.status.value?.minimumRefillSpendFlop
+                if (minimumSpend != null && minimumSpend > 0.0) {
+                    val lastGrantAt =
+                        claimDao
+                            .observeForAccount(account.id)
+                            .first()
+                            .filter { it.outcomeKind == ClaimOutcomeKind.Granted.name }
+                            .maxOfOrNull { it.requestedAtEpochMs } ?: 0L
+                    val settledSpend = sessionDao.settledSpendSince(lastGrantAt)
+                    if (settledSpend < minimumSpend) {
+                        return TaskOutcome.Skipped(
+                            "refill requires ${formatMinimum(minimumSpend)} FLOP settled compute spend first",
+                        )
+                    }
+                }
+
+                // All gates pass → the one shared automatic claim path.
+                notifyRefillStarted()
+                when (val result = claimExecutor.executeAutoClaim(account.id, context.spendLock, context.now)) {
+                    is ClaimExecution.Granted -> {
+                        notifyRefillResult(failure = false, text = "Refilled ${formatAmount(result.amountFlop)} FLOP")
+                        TaskOutcome.Ok(
+                            "refill granted ${formatAmount(result.amountFlop)} FLOP",
+                            mutated = true,
+                        )
+                    }
+                    is ClaimExecution.Pending -> {
+                        notifyRefillResult(failure = false, text = "Refill claim pending — receipt held for reconciliation")
+                        TaskOutcome.Ok("refill claim pending — receipt held for reconciliation")
+                    }
+                    is ClaimExecution.Refused -> {
+                        notifyRefillResult(failure = true, text = "Refill refused: ${result.reason}")
+                        TaskOutcome.Skipped(result.reason)
+                    }
+                    is ClaimExecution.RequiresWeb -> {
+                        notifyRefillResult(failure = true, text = "Refill needs the web faucet (captcha-gated pool)")
+                        TaskOutcome.Skipped("web faucet required — open the web faucet")
+                    }
+                    is ClaimExecution.Ineligible -> {
+                        notifyRefillResult(failure = true, text = "Refill not eligible: ${result.eligibility.reason}")
+                        TaskOutcome.Skipped(result.eligibility.reason)
+                    }
+                    is ClaimExecution.Failed ->
+                        TaskOutcome.Error(result.message, terminal = result.terminal)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                TaskOutcome.Error(e.message ?: e.javaClass.simpleName)
             }
 
-            // Gate 2: daily refill cap (faucet_claim Granted rows since UTC day start).
-            val dayStart = TimeUnit.MILLISECONDS.toDays(context.now()).let { it * TimeUnit.DAYS.toMillis(1) }
-            val grantedToday = claimDao
-                .observeForAccount(account.id).first()
-                .count { it.outcomeKind == ClaimOutcomeKind.Granted.name && it.requestedAtEpochMs >= dayStart }
-            if (grantedToday >= settings.maxDailyRefills) {
-                return TaskOutcome.Skipped("daily refill cap reached (${grantedToday}/${settings.maxDailyRefills})")
-            }
-
-            // Gate 3: the documented spend-before-refill requirement.
-            val minimumSpend = faucetRepository.status.value?.minimumRefillSpendFlop
-            if (minimumSpend != null && minimumSpend > 0.0) {
-                val lastGrantAt = claimDao
-                    .observeForAccount(account.id).first()
-                    .filter { it.outcomeKind == ClaimOutcomeKind.Granted.name }
-                    .maxOfOrNull { it.requestedAtEpochMs } ?: 0L
-                val settledSpend = sessionDao.settledSpendSince(lastGrantAt)
-                if (settledSpend < minimumSpend) {
-                    return TaskOutcome.Skipped(
-                        "refill requires ${formatMinimum(minimumSpend)} FLOP settled compute spend first",
-                    )
-                }
-            }
-
-            // All gates pass → the one shared automatic claim path.
-            notifyRefillStarted()
-            when (val result = claimExecutor.executeAutoClaim(account.id, context.spendLock, context.now)) {
-                is ClaimExecution.Granted -> {
-                    notifyRefillResult(failure = false, text = "Refilled ${formatAmount(result.amountFlop)} FLOP")
-                    TaskOutcome.Ok(
-                        "refill granted ${formatAmount(result.amountFlop)} FLOP",
-                        mutated = true,
-                    )
-                }
-                is ClaimExecution.Pending -> {
-                    notifyRefillResult(failure = false, text = "Refill claim pending — receipt held for reconciliation")
-                    TaskOutcome.Ok("refill claim pending — receipt held for reconciliation")
-                }
-                is ClaimExecution.Refused -> {
-                    notifyRefillResult(failure = true, text = "Refill refused: ${result.reason}")
-                    TaskOutcome.Skipped(result.reason)
-                }
-                is ClaimExecution.RequiresWeb -> {
-                    notifyRefillResult(failure = true, text = "Refill needs the web faucet (captcha-gated pool)")
-                    TaskOutcome.Skipped("web faucet required — open the web faucet")
-                }
-                is ClaimExecution.Ineligible -> {
-                    notifyRefillResult(failure = true, text = "Refill not eligible: ${result.eligibility.reason}")
-                    TaskOutcome.Skipped(result.eligibility.reason)
-                }
-                is ClaimExecution.Failed ->
-                    TaskOutcome.Error(result.message, terminal = result.terminal)
-            }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            TaskOutcome.Error(e.message ?: e.javaClass.simpleName)
+        /** "Refill started" heads-up on the WALLET_BALANCE channel (replaces itself). */
+        private fun notifyRefillStarted() {
+            notifier.post(
+                category = NotifCategory.WALLET_BALANCE,
+                id = NotifIds.eventId(NotifCategory.WALLET_BALANCE, REFILL_SEQ),
+                title = "Automatic refill started",
+                text = "Balance below threshold — claiming test FLOP from the faucet",
+                deeplink = DEEPLINK_WALLET,
+            )
         }
 
-    /** "Refill started" heads-up on the WALLET_BALANCE channel (replaces itself). */
-    private fun notifyRefillStarted() {
-        notifier.post(
-            category = NotifCategory.WALLET_BALANCE,
-            id = NotifIds.eventId(NotifCategory.WALLET_BALANCE, REFILL_SEQ),
-            title = "Automatic refill started",
-            text = "Balance below threshold — claiming test FLOP from the faucet",
-            deeplink = DEEPLINK_WALLET,
-        )
-    }
+        /** Final refill outcome; failures carry the "[FAIL]" title prefix. */
+        private fun notifyRefillResult(
+            failure: Boolean,
+            text: String,
+        ) {
+            notifier.post(
+                category = NotifCategory.WALLET_BALANCE,
+                id = NotifIds.eventId(NotifCategory.WALLET_BALANCE, REFILL_SEQ),
+                title = if (failure) "$NOTIF_FAIL_PREFIX Refill failed" else "Refill complete",
+                text = text,
+                deeplink = DEEPLINK_WALLET,
+            )
+        }
 
-    /** Final refill outcome; failures carry the "[FAIL]" title prefix. */
-    private fun notifyRefillResult(
-        failure: Boolean,
-        text: String,
-    ) {
-        notifier.post(
-            category = NotifCategory.WALLET_BALANCE,
-            id = NotifIds.eventId(NotifCategory.WALLET_BALANCE, REFILL_SEQ),
-            title = if (failure) "$NOTIF_FAIL_PREFIX Refill failed" else "Refill complete",
-            text = text,
-            deeplink = DEEPLINK_WALLET,
-        )
-    }
+        /** 0.5 → "0.5", 2.0 → "2" — matches the repository's refill-spend wording. */
+        private fun formatMinimum(flop: Double): String = if (flop == floor(flop) && flop.isFinite()) flop.toLong().toString() else flop.toString()
 
-    /** 0.5 → "0.5", 2.0 → "2" — matches the repository's refill-spend wording. */
-    private fun formatMinimum(flop: Double): String =
-        if (flop == floor(flop) && flop.isFinite()) flop.toLong().toString() else flop.toString()
-
-    private companion object {
-        /** Stable seq → the refill notification updates in place (never stacks). */
-        const val REFILL_SEQ = 1
+        private companion object {
+            /** Stable seq → the refill notification updates in place (never stacks). */
+            const val REFILL_SEQ = 1
+        }
     }
-}

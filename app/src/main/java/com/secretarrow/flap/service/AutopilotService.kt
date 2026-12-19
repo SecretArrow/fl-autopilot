@@ -59,7 +59,11 @@ class AutopilotService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    override fun onStartCommand(
+        intent: Intent?,
+        flags: Int,
+        startId: Int,
+    ): Int {
         val action = intent?.action ?: ACTION_START
         when (action) {
             ACTION_START, ACTION_RESUME -> {
@@ -88,7 +92,10 @@ class AutopilotService : Service() {
         ensureForeground("Starting", paused = false)
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) {
+    override fun onTimeout(
+        startId: Int,
+        fgsType: Int,
+    ) {
         // Android 15+ FGS timeout: stop cleanly; the WorkManager backstop
         // continues the schedule at 15-minute granularity until the user
         // reopens the app (which restarts the service).
@@ -129,11 +136,12 @@ class AutopilotService : Service() {
         val running = state == State.RUNNING
         if (running) acquireWakeLock()
         ensureForeground(
-            title = when (state) {
-                State.RUNNING -> "FLOP AutoPilot running"
-                State.PAUSED -> "FLOP AutoPilot paused"
-                State.STOPPED -> "FLOP AutoPilot stopped"
-            },
+            title =
+                when (state) {
+                    State.RUNNING -> "FLOP AutoPilot running"
+                    State.PAUSED -> "FLOP AutoPilot paused"
+                    State.STOPPED -> "FLOP AutoPilot stopped"
+                },
             paused = state != State.RUNNING,
         )
     }
@@ -173,7 +181,8 @@ class AutopilotService : Service() {
     private fun schedulerScopeRestart() {
         val intent = Intent(applicationContext, AutopilotService::class.java).setAction(ACTION_START)
         try {
-            androidx.core.content.ContextCompat.startForegroundService(applicationContext, intent)
+            androidx.core.content.ContextCompat
+                .startForegroundService(applicationContext, intent)
         } catch (_: IllegalStateException) {
             // Background start restriction — the boot worker retries.
         }
@@ -182,28 +191,35 @@ class AutopilotService : Service() {
     private fun acquireWakeLock() {
         if (wakeLock == null) {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKELOCK_TAG).apply {
-                setReferenceCounted(false)
-                acquire(WAKELOCK_TIMEOUT_MS)
-            }
+            wakeLock =
+                pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKELOCK_TAG).apply {
+                    setReferenceCounted(false)
+                    acquire(WAKELOCK_TIMEOUT_MS)
+                }
         }
     }
 
-    private fun ensureForeground(title: String, paused: Boolean) {
+    private fun ensureForeground(
+        title: String,
+        paused: Boolean,
+    ) {
         val notification = buildNotification(title, paused)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceCompat.startForeground(
                 this,
-                NotifIdsId,
+                NOTIF_ID_SERVICE,
                 notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             )
         } else {
-            startForeground(NotifIdsId, notification)
+            startForeground(NOTIF_ID_SERVICE, notification)
         }
     }
 
-    private fun buildNotification(title: String, paused: Boolean): Notification =
+    private fun buildNotification(
+        title: String,
+        paused: Boolean,
+    ): Notification =
         (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager)
             .getNotificationChannel(com.secretarrow.flap.core.notifications.NotifIds.CHANNEL_SERVICE)
             ?.let {
@@ -216,9 +232,13 @@ class AutopilotService : Service() {
      * Notification object for startForeground); the notifier mirrors state
      * transitions for the in-app history.
      */
-    private fun buildStandaloneNotification(title: String, paused: Boolean): Notification {
+    private fun buildStandaloneNotification(
+        title: String,
+        paused: Boolean,
+    ): Notification {
         notifier.ensureChannels()
-        return androidx.core.app.NotificationCompat.Builder(this, com.secretarrow.flap.core.notifications.NotifIds.CHANNEL_SERVICE)
+        return androidx.core.app.NotificationCompat
+            .Builder(this, com.secretarrow.flap.core.notifications.NotifIds.CHANNEL_SERVICE)
             .setSmallIcon(android.R.drawable.ic_menu_manage)
             .setContentTitle(title)
             .setContentText("Scheduler active — tap to open the dashboard")
@@ -249,7 +269,7 @@ class AutopilotService : Service() {
 
     companion object {
         private const val TAG = "AutopilotService"
-        private const val NotifIdsId = com.secretarrow.flap.core.notifications.NotifIds.ID_SERVICE
+        private const val NOTIF_ID_SERVICE = com.secretarrow.flap.core.notifications.NotifIds.ID_SERVICE
         private const val TICK_MS = 5_000L
         private const val WAKELOCK_TAG = "flap:scheduler"
         private const val WAKELOCK_TIMEOUT_MS = 12 * 60 * 1000L

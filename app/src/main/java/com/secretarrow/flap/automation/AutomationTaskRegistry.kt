@@ -12,7 +12,9 @@ import javax.inject.Singleton
 @Singleton
 class AutomationTaskRegistry
     @Inject
-    constructor(tasks: Set<@JvmSuppressWildcards AutomationTask>) {
+    constructor(
+        tasks: Set<@JvmSuppressWildcards AutomationTask>,
+    ) {
         private val byId: Map<TaskId, AutomationTask> =
             tasks.groupBy { it.taskId }.mapValues { (id, list) ->
                 require(list.size == 1) { "duplicate AutomationTask binding for $id: ${list.map { it.javaClass.name }}" }

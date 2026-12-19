@@ -71,8 +71,9 @@ class MinerDiscoveryTask
                         category = NotifCategory.COMPUTE_MINERS,
                         id = NotifIds.eventId(NotifCategory.COMPUTE_MINERS, NEW_MINER_SEQ),
                         title = "New miner ready",
-                        text = "${miner.name} is accepting sessions" +
-                            (newReady.size.takeIf { it > 1 }?.let { " (+${it - 1} more)" } ?: ""),
+                        text =
+                            "${miner.name} is accepting sessions" +
+                                (newReady.size.takeIf { it > 1 }?.let { " (+${it - 1} more)" } ?: ""),
                         deeplink = NotifDeeplinks.DASHBOARD,
                     )
                 }

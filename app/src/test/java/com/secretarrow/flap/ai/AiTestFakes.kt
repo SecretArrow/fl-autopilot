@@ -12,7 +12,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 
-/**
+/*
  * In-memory fakes for the OpenRouter AI tests: scriptable [OpenRouterApi],
  * in-memory DAOs (no Room, no Robolectric), a recording [Notifier], and a
  * DataStore-free settings holder. Everything runs on the test dispatcher.
@@ -75,12 +75,13 @@ class FakeOpenRouterApi : OpenRouterApi {
                     model = outcome.model,
                     tokensIn = outcome.tokensIn,
                     tokensOut = outcome.tokensOut,
-                    costUsd = OpenRouterClient.estimateCost(
-                        outcome.tokensIn,
-                        outcome.tokensOut,
-                        promptPricePerMToken,
-                        completionPricePerMToken,
-                    ),
+                    costUsd =
+                        OpenRouterClient.estimateCost(
+                            outcome.tokensIn,
+                            outcome.tokensOut,
+                            promptPricePerMToken,
+                            completionPricePerMToken,
+                        ),
                 )
             else -> throw OrException.OrServerError(500)
         }
@@ -122,8 +123,7 @@ class FakeAiRequestDao : AiRequestDao {
     val rows = MutableStateFlow<List<AiRequestEntity>>(emptyList())
     private var nextId = 1L
 
-    override fun observeRecent(limit: Int): Flow<List<AiRequestEntity>> =
-        rows.map { list -> list.sortedByDescending { it.atEpochMs }.take(limit) }
+    override fun observeRecent(limit: Int): Flow<List<AiRequestEntity>> = rows.map { list -> list.sortedByDescending { it.atEpochMs }.take(limit) }
 
     override suspend fun all(): List<AiRequestEntity> = rows.value
 
@@ -182,7 +182,9 @@ class RecordingAiNotifier : Notifier {
 }
 
 /** In-memory AiSettingsStore substitute (no DataStore/Context). */
-class FakeAiSettingsStore(initial: AiSettings = AiSettings()) {
+class FakeAiSettingsStore(
+    initial: AiSettings = AiSettings(),
+) {
     val flow = MutableStateFlow(initial)
 
     val settings: Flow<AiSettings> = flow

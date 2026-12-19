@@ -7,15 +7,12 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Upsert
-import com.secretarrow.flap.automation.TaskId
-import com.secretarrow.flap.automation.TaskRuntime
-import com.secretarrow.flap.automation.model.EndpointHealth
+import com.secretarrow.flap.automation.model.Direction
 import com.secretarrow.flap.automation.model.InferenceSession
 import com.secretarrow.flap.automation.model.MinerEntry
 import com.secretarrow.flap.automation.model.SessionStatus
 import com.secretarrow.flap.automation.model.TransactionRecord
 import com.secretarrow.flap.automation.model.TxKind
-import com.secretarrow.flap.automation.model.Direction
 import com.secretarrow.flap.automation.model.VoucherRecord
 import com.secretarrow.flap.automation.model.VoucherStatus
 import kotlinx.coroutines.flow.Flow
@@ -74,16 +71,54 @@ data class MinerEntity(
     val failedSessions: Int = 0,
 )
 
-fun MinerEntity.toModel() = MinerEntry(
-    name, operator, address, endpoint, model, modelHash, ready, gasPaused,
-    waiting, inProgress, capacityFreeSlots, latencyMs, minEscrowFlop,
-    recommendedEscrowFlop, maxTurns, maxDurationSeconds, firstSeenEpochMs, lastSeenEpochMs,
-)
+fun MinerEntity.toModel() =
+    MinerEntry(
+        name,
+        operator,
+        address,
+        endpoint,
+        model,
+        modelHash,
+        ready,
+        gasPaused,
+        waiting,
+        inProgress,
+        capacityFreeSlots,
+        latencyMs,
+        minEscrowFlop,
+        recommendedEscrowFlop,
+        maxTurns,
+        maxDurationSeconds,
+        firstSeenEpochMs,
+        lastSeenEpochMs,
+    )
 
-fun MinerEntry.toEntity(firstSeen: Long, lastSeen: Long, settled: Int, failed: Int) = MinerEntity(
-    address, name, operator, endpoint, model, modelHash, ready, gasPaused,
-    waiting, inProgress, capacityFreeSlots, latencyMs, minEscrowFlop,
-    recommendedEscrowFlop, maxTurns, maxDurationSeconds, firstSeen, lastSeen, settled, failed,
+fun MinerEntry.toEntity(
+    firstSeen: Long,
+    lastSeen: Long,
+    settled: Int,
+    failed: Int,
+) = MinerEntity(
+    address,
+    name,
+    operator,
+    endpoint,
+    model,
+    modelHash,
+    ready,
+    gasPaused,
+    waiting,
+    inProgress,
+    capacityFreeSlots,
+    latencyMs,
+    minEscrowFlop,
+    recommendedEscrowFlop,
+    maxTurns,
+    maxDurationSeconds,
+    firstSeen,
+    lastSeen,
+    settled,
+    failed,
 )
 
 @Dao
@@ -125,16 +160,39 @@ data class SessionEntity(
     val responsePreview: String?,
 )
 
-fun SessionEntity.toModel() = InferenceSession(
-    id, offerId, minerAddress, model, promptChars, maxTokens, escrowFlop,
-    SessionStatus.valueOf(status), boughtAtEpochMs, settledAtEpochMs,
-    voucherDeltaFlop, verified, responsePreview,
-)
+fun SessionEntity.toModel() =
+    InferenceSession(
+        id,
+        offerId,
+        minerAddress,
+        model,
+        promptChars,
+        maxTokens,
+        escrowFlop,
+        SessionStatus.valueOf(status),
+        boughtAtEpochMs,
+        settledAtEpochMs,
+        voucherDeltaFlop,
+        verified,
+        responsePreview,
+    )
 
-fun InferenceSession.toEntity() = SessionEntity(
-    id, offerId, minerAddress, model, promptChars, maxTokens, escrowFlop,
-    status.name, boughtAtEpochMs, settledAtEpochMs, voucherDeltaFlop, verified, responsePreview,
-)
+fun InferenceSession.toEntity() =
+    SessionEntity(
+        id,
+        offerId,
+        minerAddress,
+        model,
+        promptChars,
+        maxTokens,
+        escrowFlop,
+        status.name,
+        boughtAtEpochMs,
+        settledAtEpochMs,
+        voucherDeltaFlop,
+        verified,
+        responsePreview,
+    )
 
 @Dao
 interface SessionDao {
@@ -190,15 +248,37 @@ data class TransactionEntity(
     val note: String?,
 )
 
-fun TransactionEntity.toModel() = TransactionRecord(
-    id, TxKind.valueOf(kind), Direction.valueOf(direction), address, counterparty,
-    amountFlop, feeFlop, txHash, chainStatus, submittedAtEpochMs, finalizedAtEpochMs, note,
-)
+fun TransactionEntity.toModel() =
+    TransactionRecord(
+        id,
+        TxKind.valueOf(kind),
+        Direction.valueOf(direction),
+        address,
+        counterparty,
+        amountFlop,
+        feeFlop,
+        txHash,
+        chainStatus,
+        submittedAtEpochMs,
+        finalizedAtEpochMs,
+        note,
+    )
 
-fun TransactionRecord.toEntity() = TransactionEntity(
-    id, kind.name, direction.name, address, counterparty, amountFlop, feeFlop,
-    txHash, chainStatus, submittedAtEpochMs, finalizedAtEpochMs, note,
-)
+fun TransactionRecord.toEntity() =
+    TransactionEntity(
+        id,
+        kind.name,
+        direction.name,
+        address,
+        counterparty,
+        amountFlop,
+        feeFlop,
+        txHash,
+        chainStatus,
+        submittedAtEpochMs,
+        finalizedAtEpochMs,
+        note,
+    )
 
 @Dao
 interface TransactionDao {
@@ -240,13 +320,29 @@ data class VoucherEntity(
     val note: String?,
 )
 
-fun VoucherEntity.toModel() = VoucherRecord(
-    id, address, VoucherStatus.valueOf(status), amountFlop, sessionId, seenAtEpochMs, confirmedAtEpochMs, note,
-)
+fun VoucherEntity.toModel() =
+    VoucherRecord(
+        id,
+        address,
+        VoucherStatus.valueOf(status),
+        amountFlop,
+        sessionId,
+        seenAtEpochMs,
+        confirmedAtEpochMs,
+        note,
+    )
 
-fun VoucherRecord.toEntity() = VoucherEntity(
-    id, address, status.name, amountFlop, sessionId, seenAtEpochMs, confirmedAtEpochMs, note,
-)
+fun VoucherRecord.toEntity() =
+    VoucherEntity(
+        id,
+        address,
+        status.name,
+        amountFlop,
+        sessionId,
+        seenAtEpochMs,
+        confirmedAtEpochMs,
+        note,
+    )
 
 @Dao
 interface VoucherDao {
@@ -382,7 +478,10 @@ interface AutomationLogDao {
 
     /** Per-task history (newest first) — feeds RecoveryCenter's history view. */
     @Query("SELECT * FROM automation_log WHERE taskId = :taskId ORDER BY atEpochMs DESC LIMIT :limit")
-    fun observeForTask(taskId: String, limit: Int = 50): Flow<List<AutomationLogEntity>>
+    fun observeForTask(
+        taskId: String,
+        limit: Int = 50,
+    ): Flow<List<AutomationLogEntity>>
 }
 
 // ---------------------------------------------------------------------------

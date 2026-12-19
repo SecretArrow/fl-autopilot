@@ -40,13 +40,19 @@ interface AiProvider {
 /** One turn of a tool-aware completion. */
 sealed class AiToolTurn {
     /** The model answered in plain text — the turn is finished. */
-    data class TextTurn(val content: String) : AiToolTurn()
+    data class TextTurn(
+        val content: String,
+    ) : AiToolTurn()
 
     /** The model wants tools executed; [calls] is non-empty. */
-    data class ToolCallsTurn(val calls: List<ToolCall>) : AiToolTurn()
+    data class ToolCallsTurn(
+        val calls: List<ToolCall>,
+    ) : AiToolTurn()
 
     /** The provider failed honestly (no key, network, unparseable output). */
-    data class ErrorTurn(val message: String) : AiToolTurn()
+    data class ErrorTurn(
+        val message: String,
+    ) : AiToolTurn()
 }
 
 /** One parsed tool call: name + raw JSON args. */

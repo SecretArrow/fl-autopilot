@@ -1,11 +1,10 @@
 package com.secretarrow.flap.farm
 
 import com.secretarrow.flap.core.data.repo.WalletRepository
-import com.secretarrow.flap.engine.BalanceProvider
 import com.secretarrow.flap.engine.FakeBalanceProvider
 import com.secretarrow.flap.engine.farm.CapacityOracle
-import com.secretarrow.flap.engine.farm.FarmPlanner
 import com.secretarrow.flap.engine.farm.FarmMath
+import com.secretarrow.flap.engine.farm.FarmPlanner
 import com.secretarrow.flap.engine.farm.MinersCapacitySnapshot
 import com.secretarrow.flap.engine.mailbox.MailboxClient
 import com.secretarrow.flap.engine.mailbox.MailboxOffer
@@ -17,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/**
+/*
  * New fakes for the farm seams ONLY (MailboxClient, CapacityOracle) — the
  * DAO/guard fakes are reused from engine/ComputeTestFakes.kt via imports.
  */
@@ -179,7 +178,12 @@ class FarmPlannerTest {
             assertEquals(1, plan.candidates.size)
             assertEquals(minerC, plan.candidates.single().miner)
             // Capacity fit rule: free 9.000 < rate 14.423 → not fitting.
-            assertTrue(plan.candidates.single().fits.not())
+            assertTrue(
+                plan.candidates
+                    .single()
+                    .fits
+                    .not(),
+            )
             assertTrue(plan.fittingCandidates.isEmpty())
         }
 
@@ -233,7 +237,11 @@ class FarmPlannerTest {
         runTest {
             mailbox.offers = listOf(offer(minerA))
             planner.refresh(TEST_ADDRESS)
-            assertEquals(planner.plan.value.fittingCandidates.map { it.miner }, listOf(minerA))
+            assertEquals(
+                planner.plan.value.fittingCandidates
+                    .map { it.miner },
+                listOf(minerA),
+            )
             assertEquals(3, planner.plan.value.shots)
         }
 }

@@ -108,18 +108,24 @@ class AutonomousJobs
             val pendings = mutableListOf<AssistantEngine.PendingToolCall>()
 
             if (settings.maxSessionEscrowFlop > settings.dailySpendBudgetFlop) {
-                pendings += pending(
-                    id = "opt-escrow-${settings.maxSessionEscrowFlop}",
-                    name = "app_settings_write",
-                    argsJson = """{"field":"maxSessionEscrowFlop","value":"${settings.dailySpendBudgetFlop}"}""",
-                    preview = "cap per-session escrow at ${settings.dailySpendBudgetFlop} FLOP (daily budget)",
-                )
+                pendings +=
+                    pending(
+                        id = "opt-escrow-${settings.maxSessionEscrowFlop}",
+                        name = "app_settings_write",
+                        argsJson = """{"field":"maxSessionEscrowFlop","value":"${settings.dailySpendBudgetFlop}"}""",
+                        preview = "cap per-session escrow at ${settings.dailySpendBudgetFlop} FLOP (daily budget)",
+                    )
             }
 
             val text =
                 buildString {
                     appendLine("SETTINGS REVIEW — ${context.atEpochMs}")
-                    appendLine("Current: budget ${settings.dailySpendBudgetFlop} FLOP/day, low-balance threshold ${settings.lowBalanceThresholdFlop} FLOP, escrow cap ${settings.maxSessionEscrowFlop} FLOP, ${settings.maxDailyRefills} refills/day; ${configs.count { it.value.enabled }} of ${configs.size} tasks enabled.")
+                    appendLine(
+                        "Current: budget ${settings.dailySpendBudgetFlop} FLOP/day, low-balance threshold " +
+                            "${settings.lowBalanceThresholdFlop} FLOP, escrow cap ${settings.maxSessionEscrowFlop} FLOP, " +
+                            "${settings.maxDailyRefills} refills/day; " +
+                            "${configs.count { it.value.enabled }} of ${configs.size} tasks enabled.",
+                    )
                     if (pendings.isEmpty()) {
                         append("No obvious misconfigurations found; nothing proposed.")
                     } else {

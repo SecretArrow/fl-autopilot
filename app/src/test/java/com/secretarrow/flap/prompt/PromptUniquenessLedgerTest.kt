@@ -43,7 +43,12 @@ class PromptUniquenessLedgerTest {
             val result = ledger.verifyAndRecord(p)
             assertTrue(result is UniquenessResult.FirstSeen)
             assertEquals(1, dao.count())
-            assertEquals(sha256Hex(p.text), dao.rows.value.single().promptHash)
+            assertEquals(
+                sha256Hex(p.text),
+                dao.rows.value
+                    .single()
+                    .promptHash,
+            )
         }
 
     @Test

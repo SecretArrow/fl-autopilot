@@ -145,265 +145,269 @@ class SessionRunner
         private val voucherDao: VoucherDao,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) {
-    /**
-     * Runs one session for [walletAddress] against [candidate].
-     *
-     * @param mode channel mode; MESH_GATEWAY is the live path, DIRECT_OFFER
-     *   returns the typed honest not-implemented error.
-     * @param promptText unique real-work prompt (the caller forges it).
-     */
-    suspend fun runOneSession(
-        walletAddress: String,
-        candidate: FarmCandidate,
-        mode: ChannelMode,
-        promptText: String,
-    ): FarmSessionResult =
-        withContext(io) {
-            if (mode == ChannelMode.DIRECT_OFFER) {
-                return@withContext directOfferUnavailable(candidate)
-            }
-
-            // (1) Budget gate — 3.2 FLOP covers escrow 0.5 + fee ~2.6.
-            val decision =
-                spendingGuard.checkApproval(
-                    walletAddress = walletAddress,
-                    plannedFlop = FarmMath.SHOT_BUDGET_DIVISOR,
-                    caps = SpendCaps(minReserveFlop = DEFAULT_MIN_RESERVE_FLOP),
-                )
-            if (!decision.approved) {
-                return@withContext skipped("spending guard refused: ${decision.reason}")
-            }
-
-            val opId = spendingGuard.newOpId("farm")
-
-            // (2) Open + turns — one gateway call IS the session (see KDoc).
-            val response =
-                spendLock.withLock {
-                    meshApi.buySession(
-                        address = walletAddress,
-                        offerId = candidate.offerId,
-                        maxFlop = FarmMath.SESSION_ESCROW_FLOP,
-                        model = FarmMath.QWEN3_14B_MODEL,
-                        maxTokens = FarmMath.TURNS * TOKENS_PER_TURN,
-                        prompt = promptText,
-                    )
+        /**
+         * Runs one session for [walletAddress] against [candidate].
+         *
+         * @param mode channel mode; MESH_GATEWAY is the live path, DIRECT_OFFER
+         *   returns the typed honest not-implemented error.
+         * @param promptText unique real-work prompt (the caller forges it).
+         */
+        suspend fun runOneSession(
+            walletAddress: String,
+            candidate: FarmCandidate,
+            mode: ChannelMode,
+            promptText: String,
+        ): FarmSessionResult =
+            withContext(io) {
+                if (mode == ChannelMode.DIRECT_OFFER) {
+                    return@withContext directOfferUnavailable(candidate)
                 }
 
-            mapOpenFailure(response)?.let { return@withContext it(candidate) }
+                // (1) Budget gate — 3.2 FLOP covers escrow 0.5 + fee ~2.6.
+                val decision =
+                    spendingGuard.checkApproval(
+                        walletAddress = walletAddress,
+                        plannedFlop = FarmMath.SHOT_BUDGET_DIVISOR,
+                        caps = SpendCaps(minReserveFlop = DEFAULT_MIN_RESERVE_FLOP),
+                    )
+                if (!decision.approved) {
+                    return@withContext skipped("spending guard refused: ${decision.reason}")
+                }
 
-            val now = System.currentTimeMillis()
-            val sessionId =
-                sessionDao.insert(
-                    InferenceSession(
-                        offerId = candidate.offerId,
-                        minerAddress = candidate.miner,
-                        model = FarmMath.QWEN3_14B_MODEL,
-                        promptChars = promptText.length,
-                        maxTokens = FarmMath.TURNS * TOKENS_PER_TURN,
-                        escrowFlop = FarmMath.SESSION_ESCROW_FLOP,
-                        status = SessionStatus.RUNNING,
-                        boughtAtEpochMs = now,
+                val opId = spendingGuard.newOpId("farm")
+
+                // (2) Open + turns — one gateway call IS the session (see KDoc).
+                val response =
+                    spendLock.withLock {
+                        meshApi.buySession(
+                            address = walletAddress,
+                            offerId = candidate.offerId,
+                            maxFlop = FarmMath.SESSION_ESCROW_FLOP,
+                            model = FarmMath.QWEN3_14B_MODEL,
+                            maxTokens = FarmMath.TURNS * TOKENS_PER_TURN,
+                            prompt = promptText,
+                        )
+                    }
+
+                mapOpenFailure(response)?.let { return@withContext it(candidate) }
+
+                val now = System.currentTimeMillis()
+                val sessionId =
+                    sessionDao.insert(
+                        InferenceSession(
+                            offerId = candidate.offerId,
+                            minerAddress = candidate.miner,
+                            model = FarmMath.QWEN3_14B_MODEL,
+                            promptChars = promptText.length,
+                            maxTokens = FarmMath.TURNS * TOKENS_PER_TURN,
+                            escrowFlop = FarmMath.SESSION_ESCROW_FLOP,
+                            status = SessionStatus.RUNNING,
+                            boughtAtEpochMs = now,
+                        ).toEntity(),
+                    )
+                transactionDao.insert(
+                    TransactionRecord(
+                        kind = TxKind.SESSION_ESCROW,
+                        direction = Direction.OUTBOUND,
+                        address = walletAddress,
+                        counterparty = candidate.miner,
+                        amountFlop = FarmMath.SESSION_ESCROW_FLOP,
+                        chainStatus = "Submitted",
+                        submittedAtEpochMs = now,
+                        note = "farm offer ${candidate.offerId} op $opId",
                     ).toEntity(),
                 )
-            transactionDao.insert(
-                TransactionRecord(
-                    kind = TxKind.SESSION_ESCROW,
-                    direction = Direction.OUTBOUND,
-                    address = walletAddress,
-                    counterparty = candidate.miner,
-                    amountFlop = FarmMath.SESSION_ESCROW_FLOP,
-                    chainStatus = "Submitted",
-                    submittedAtEpochMs = now,
-                    note = "farm offer ${candidate.offerId} op $opId",
-                ).toEntity(),
-            )
 
-            // (3) Allowance wait — G_n ≤ cap × elapsed blocks, 30 min cap.
-            if (!waitForAllowance(candidate.cap)) {
-                updateSession(sessionId) { it.copy(status = SessionStatus.FAILED.name) }
-                return@withContext FarmSessionResult(
-                    status = FarmSessionStatus.FAILED,
-                    sessionId = sessionId,
-                    gnTotal = FarmMath.GN_PER_SESSION,
-                    voucherFlop = 0.0,
-                    message = "allowance timeout after ${ALLOWANCE_TIMEOUT_MS / 60_000} min on miner " +
-                        "${short(candidate.miner)}: escrow refund expected (the channel expires " +
-                        "cooperatively on-chain and returns the unused escrow)",
-                )
-            }
-
-            // (4) Settlement evidence — live voucher delta vs the banked total.
-            val delta = voucherDelta(walletAddress)
-            if (delta != null && delta >= MIN_DELTA_FLOP) {
-                updateSession(sessionId) {
-                    it.copy(
-                        status = SessionStatus.SETTLED.name,
-                        settledAtEpochMs = System.currentTimeMillis(),
-                        voucherDeltaFlop = delta,
-                        verified = true,
-                    )
-                }
-                voucherDao.insert(
-                    com.secretarrow.flap.automation.model.VoucherRecord(
-                        address = walletAddress,
-                        status = com.secretarrow.flap.automation.model.VoucherStatus.CONFIRMED,
-                        amountFlop = delta,
+                // (3) Allowance wait — G_n ≤ cap × elapsed blocks, 30 min cap.
+                if (!waitForAllowance(candidate.cap)) {
+                    updateSession(sessionId) { it.copy(status = SessionStatus.FAILED.name) }
+                    return@withContext FarmSessionResult(
+                        status = FarmSessionStatus.FAILED,
                         sessionId = sessionId,
-                        seenAtEpochMs = System.currentTimeMillis(),
-                        confirmedAtEpochMs = System.currentTimeMillis(),
-                        note = "farm settlement of offer ${candidate.offerId}",
-                    ).toEntity(),
-                )
-                FarmSessionResult(
-                    status = FarmSessionStatus.SETTLED,
-                    sessionId = sessionId,
-                    gnTotal = FarmMath.GN_PER_SESSION,
-                    voucherFlop = delta,
-                    message = "session settled: +$delta FLOP voucher " +
-                        "(G_n ${FarmMath.GN_PER_SESSION}, miner ${short(candidate.miner)})",
-                )
-            } else {
-                updateSession(sessionId) { it.copy(status = SessionStatus.RUNNING.name) }
-                val estimate = FarmMath.voucherFlop(FarmMath.SESSION_ESCROW_FLOP, FarmMath.GN_PER_SESSION)
-                FarmSessionResult(
-                    status = FarmSessionStatus.TURNS_DONE,
-                    sessionId = sessionId,
-                    gnTotal = FarmMath.GN_PER_SESSION,
-                    voucherFlop = estimate,
-                    message = "turns done, allowance satisfied (G_n ${FarmMath.GN_PER_SESSION}); " +
-                        "voucher delta not visible yet — settlement check will bank it " +
-                        "(estimated $estimate FLOP)",
-                )
-            }
-        }
-
-    // ------------------------------------------------------------------
-    // Failure mapping (playbook §7 → gateway reality)
-    // ------------------------------------------------------------------
-
-    /**
-     * Maps the gateway response to a terminal failure producer, or null when
-     * the open succeeded. 404/501 = gateway down (skip); nonce/capacity
-     * rejections = skip with the next-candidate hint; transport errors and
-     * other HTTP codes = FAILED.
-     */
-    private fun mapOpenFailure(response: MeshSessionResult): ((FarmCandidate) -> FarmSessionResult)? {
-        if (response.ok && response.code == 200) return null
-        return when {
-            response.code == 404 || response.code == 501 ->
-                { c -> skipped("session gateway unavailable (http ${response.code})") }
-            response.body.contains("OfferNonceUsed", ignoreCase = true) ->
-                { c -> skipped("offer nonce already used (offer ${c.offerId}) — pick the next candidate") }
-            response.body.contains("MinerCapacityFullyReserved", ignoreCase = true) ->
-                { c -> skipped("miner ${short(c.miner)} capacity fully reserved — pick the next candidate") }
-            response.body.contains("deadline", ignoreCase = true) ->
-                { c ->
-                    failedSessionless(
-                        "deadline exceeded on miner ${short(c.miner)}: the gateway bundles the turns into " +
-                            "the paid purchase, so a re-buy would double-spend — the unused escrow is " +
-                            "salvaged by the on-chain channel expiry refund",
+                        gnTotal = FarmMath.GN_PER_SESSION,
+                        voucherFlop = 0.0,
+                        message =
+                            "allowance timeout after ${ALLOWANCE_TIMEOUT_MS / 60_000} min on miner " +
+                                "${short(candidate.miner)}: escrow refund expected (the channel expires " +
+                                "cooperatively on-chain and returns the unused escrow)",
                     )
                 }
-            response.code == -1 ->
-                { _ -> failedSessionless("transport error: ${response.body.take(120)}") }
-            else ->
-                { _ -> failedSessionless("open failed (http ${response.code}): ${response.body.take(120)}") }
-        }
-    }
 
-    /**
-     * Polls `live().head` until the allowance rule holds or the 30-minute
-     * budget ends. `cap ≤ 0` (cap unknown) and an unreadable head never
-     * block: the session is real and settlement evidence decides next.
-     */
-    private suspend fun waitForAllowance(cap: Long): Boolean {
-        if (cap <= 0) return true
-        val startHead = currentHead() ?: return true
-        return withTimeoutOrNull(ALLOWANCE_TIMEOUT_MS) {
-            var head = currentHead()
-            while (head == null || !FarmMath.allowanceSatisfied(FarmMath.GN_PER_SESSION, cap, (head - startHead).coerceAtLeast(0))) {
-                delay(POLL_INTERVAL_MS)
-                head = currentHead()
+                // (4) Settlement evidence — live voucher delta vs the banked total.
+                val delta = voucherDelta(walletAddress)
+                if (delta != null && delta >= MIN_DELTA_FLOP) {
+                    updateSession(sessionId) {
+                        it.copy(
+                            status = SessionStatus.SETTLED.name,
+                            settledAtEpochMs = System.currentTimeMillis(),
+                            voucherDeltaFlop = delta,
+                            verified = true,
+                        )
+                    }
+                    voucherDao.insert(
+                        com.secretarrow.flap.automation.model
+                            .VoucherRecord(
+                                address = walletAddress,
+                                status = com.secretarrow.flap.automation.model.VoucherStatus.CONFIRMED,
+                                amountFlop = delta,
+                                sessionId = sessionId,
+                                seenAtEpochMs = System.currentTimeMillis(),
+                                confirmedAtEpochMs = System.currentTimeMillis(),
+                                note = "farm settlement of offer ${candidate.offerId}",
+                            ).toEntity(),
+                    )
+                    FarmSessionResult(
+                        status = FarmSessionStatus.SETTLED,
+                        sessionId = sessionId,
+                        gnTotal = FarmMath.GN_PER_SESSION,
+                        voucherFlop = delta,
+                        message =
+                            "session settled: +$delta FLOP voucher " +
+                                "(G_n ${FarmMath.GN_PER_SESSION}, miner ${short(candidate.miner)})",
+                    )
+                } else {
+                    updateSession(sessionId) { it.copy(status = SessionStatus.RUNNING.name) }
+                    val estimate = FarmMath.voucherFlop(FarmMath.SESSION_ESCROW_FLOP, FarmMath.GN_PER_SESSION)
+                    FarmSessionResult(
+                        status = FarmSessionStatus.TURNS_DONE,
+                        sessionId = sessionId,
+                        gnTotal = FarmMath.GN_PER_SESSION,
+                        voucherFlop = estimate,
+                        message =
+                            "turns done, allowance satisfied (G_n ${FarmMath.GN_PER_SESSION}); " +
+                                "voucher delta not visible yet — settlement check will bank it " +
+                                "(estimated $estimate FLOP)",
+                    )
+                }
             }
-            true
-        } ?: false
-    }
 
-    /** Live chain head, or null when the indexer is momentarily unreachable. */
-    private suspend fun currentHead(): Long? =
-        try {
-            meshApi.live().head
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            null
+        // ------------------------------------------------------------------
+        // Failure mapping (playbook §7 → gateway reality)
+        // ------------------------------------------------------------------
+
+        /**
+         * Maps the gateway response to a terminal failure producer, or null when
+         * the open succeeded. 404/501 = gateway down (skip); nonce/capacity
+         * rejections = skip with the next-candidate hint; transport errors and
+         * other HTTP codes = FAILED.
+         */
+        private fun mapOpenFailure(response: MeshSessionResult): ((FarmCandidate) -> FarmSessionResult)? {
+            if (response.ok && response.code == 200) return null
+            return when {
+                response.code == 404 || response.code == 501 ->
+                    { c -> skipped("session gateway unavailable (http ${response.code})") }
+                response.body.contains("OfferNonceUsed", ignoreCase = true) ->
+                    { c -> skipped("offer nonce already used (offer ${c.offerId}) — pick the next candidate") }
+                response.body.contains("MinerCapacityFullyReserved", ignoreCase = true) ->
+                    { c -> skipped("miner ${short(c.miner)} capacity fully reserved — pick the next candidate") }
+                response.body.contains("deadline", ignoreCase = true) ->
+                    { c ->
+                        failedSessionless(
+                            "deadline exceeded on miner ${short(c.miner)}: the gateway bundles the turns into " +
+                                "the paid purchase, so a re-buy would double-spend — the unused escrow is " +
+                                "salvaged by the on-chain channel expiry refund",
+                        )
+                    }
+                response.code == -1 ->
+                    { _ -> failedSessionless("transport error: ${response.body.take(120)}") }
+                else ->
+                    { _ -> failedSessionless("open failed (http ${response.code}): ${response.body.take(120)}") }
+            }
         }
 
-    /**
-     * Live voucher delta versus the last banked CONFIRMED total (the same
-     * evidence rule SettlementCheckTask uses), or null when the summary is
-     * unavailable — never a guessed number.
-     */
-    private suspend fun voucherDelta(address: String): Double? {
-        val summary =
+        /**
+         * Polls `live().head` until the allowance rule holds or the 30-minute
+         * budget ends. `cap ≤ 0` (cap unknown) and an unreadable head never
+         * block: the session is real and settlement evidence decides next.
+         */
+        private suspend fun waitForAllowance(cap: Long): Boolean {
+            if (cap <= 0) return true
+            val startHead = currentHead() ?: return true
+            return withTimeoutOrNull(ALLOWANCE_TIMEOUT_MS) {
+                var head = currentHead()
+                while (head == null || !FarmMath.allowanceSatisfied(FarmMath.GN_PER_SESSION, cap, (head - startHead).coerceAtLeast(0))) {
+                    delay(POLL_INTERVAL_MS)
+                    head = currentHead()
+                }
+                true
+            } ?: false
+        }
+
+        /** Live chain head, or null when the indexer is momentarily unreachable. */
+        private suspend fun currentHead(): Long? =
             try {
-                meshApi.voucherSummary(address)
+                meshApi.live().head
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 null
-            } ?: return null
-        val before = voucherDao.lastConfirmedTotal(address) ?: 0.0
-        return summary.totalFlop - before
+            }
+
+        /**
+         * Live voucher delta versus the last banked CONFIRMED total (the same
+         * evidence rule SettlementCheckTask uses), or null when the summary is
+         * unavailable — never a guessed number.
+         */
+        private suspend fun voucherDelta(address: String): Double? {
+            val summary =
+                try {
+                    meshApi.voucherSummary(address)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    null
+                } ?: return null
+            val before = voucherDao.lastConfirmedTotal(address) ?: 0.0
+            return summary.totalFlop - before
+        }
+
+        /** Applies [transform] to the session row if it still exists. */
+        private suspend fun updateSession(
+            sessionId: Long,
+            transform: (com.secretarrow.flap.core.data.db.SessionEntity) -> com.secretarrow.flap.core.data.db.SessionEntity,
+        ) {
+            sessionDao.get(sessionId)?.let { sessionDao.upsert(transform(it)) }
+        }
+
+        /** The honest DIRECT_OFFER stub: real gates ran in the planner; typed error here. */
+        private fun directOfferUnavailable(candidate: FarmCandidate): FarmSessionResult =
+            failedSessionless(
+                "DIRECT_OFFER requires StandingOffer SCALE codec not yet in the Android core " +
+                    "(miner ${short(candidate.miner)} endpoints are live but need a channel session key)",
+            )
+
+        private fun skipped(reason: String): FarmSessionResult =
+            FarmSessionResult(
+                status = FarmSessionStatus.SKIPPED,
+                sessionId = null,
+                gnTotal = 0,
+                voucherFlop = 0.0,
+                message = reason,
+            )
+
+        private fun failedSessionless(reason: String): FarmSessionResult =
+            FarmSessionResult(
+                status = FarmSessionStatus.FAILED,
+                sessionId = null,
+                gnTotal = 0,
+                voucherFlop = 0.0,
+                message = reason,
+            )
+
+        private fun short(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
+
+        private companion object {
+            /** 4 turns × 256 tokens — the preset's measured budget. */
+            const val TOKENS_PER_TURN = 256
+
+            /** Wallet floor for the farm (the TaskConfig default of spending tasks). */
+            const val DEFAULT_MIN_RESERVE_FLOP = 1.0
+
+            /** Allowance wait cap: 30 min (playbook: need ≈ 521 blocks ≈ 9 min + lag). */
+            const val ALLOWANCE_TIMEOUT_MS = 30 * 60 * 1000L
+
+            /** Head poll cadence during the allowance wait. */
+            const val POLL_INTERVAL_MS = 20_000L
+
+            /** Wei-scale voucher movement that counts as a real ledger delta. */
+            const val MIN_DELTA_FLOP = 0.000001
+        }
     }
-
-    /** Applies [transform] to the session row if it still exists. */
-    private suspend fun updateSession(
-        sessionId: Long,
-        transform: (com.secretarrow.flap.core.data.db.SessionEntity) -> com.secretarrow.flap.core.data.db.SessionEntity,
-    ) {
-        sessionDao.get(sessionId)?.let { sessionDao.upsert(transform(it)) }
-    }
-
-    /** The honest DIRECT_OFFER stub: real gates ran in the planner; typed error here. */
-    private fun directOfferUnavailable(candidate: FarmCandidate): FarmSessionResult =
-        failedSessionless(
-            "DIRECT_OFFER requires StandingOffer SCALE codec not yet in the Android core " +
-                "(miner ${short(candidate.miner)} endpoints are live but need a channel session key)",
-        )
-
-    private fun skipped(reason: String): FarmSessionResult =
-        FarmSessionResult(
-            status = FarmSessionStatus.SKIPPED,
-            sessionId = null,
-            gnTotal = 0,
-            voucherFlop = 0.0,
-            message = reason,
-        )
-
-    private fun failedSessionless(reason: String): FarmSessionResult =
-        FarmSessionResult(
-            status = FarmSessionStatus.FAILED,
-            sessionId = null,
-            gnTotal = 0,
-            voucherFlop = 0.0,
-            message = reason,
-        )
-
-    private fun short(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
-
-    private companion object {
-        /** 4 turns × 256 tokens — the preset's measured budget. */
-        const val TOKENS_PER_TURN = 256
-
-        /** Wallet floor for the farm (the TaskConfig default of spending tasks). */
-        const val DEFAULT_MIN_RESERVE_FLOP = 1.0
-
-        /** Allowance wait cap: 30 min (playbook: need ≈ 521 blocks ≈ 9 min + lag). */
-        const val ALLOWANCE_TIMEOUT_MS = 30 * 60 * 1000L
-
-        /** Head poll cadence during the allowance wait. */
-        const val POLL_INTERVAL_MS = 20_000L
-
-        /** Wei-scale voucher movement that counts as a real ledger delta. */
-        const val MIN_DELTA_FLOP = 0.000001
-    }
-}

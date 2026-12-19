@@ -36,12 +36,10 @@ object TransferEngine {
     fun checkMetadataHashRequired(specVersion: Int): Boolean = specVersion >= SPEC_CHECK_METADATA_HASH
 
     /** FLOP → planck (18 decimals) — BigDecimal, never double. */
-    fun flopToPlanck(flop: Double): BigInteger =
-        BigDecimal.valueOf(flop).multiply(BigDecimal.TEN.pow(FlConstants.FLOP_DECIMALS)).toBigInteger()
+    fun flopToPlanck(flop: Double): BigInteger = BigDecimal.valueOf(flop).multiply(BigDecimal.TEN.pow(FlConstants.FLOP_DECIMALS)).toBigInteger()
 
     /** planck → FLOP as Double (UI display only; math stays on strings/BigDecimal). */
-    fun planckToFlop(planck: BigInteger): Double =
-        planckToFlopString(planck).toDoubleOrNull() ?: 0.0
+    fun planckToFlop(planck: BigInteger): Double = planckToFlopString(planck).toDoubleOrNull() ?: 0.0
 
     /**
      * SCALE Compact encoding for a non-negative BigInteger (u128 range).
@@ -56,11 +54,23 @@ object TransferEngine {
         if (v.bitLength() <= 6) return byteArrayOf(v.shiftLeft(2).toInt().toByte())
         if (v.bitLength() <= 14) {
             val enc = v.shiftLeft(2).or(BigInteger.ONE)
-            return ByteArray(2) { enc.shiftRight(8 * it).and(BigInteger.valueOf(0xFF)).toInt().toByte() }
+            return ByteArray(2) {
+                enc
+                    .shiftRight(8 * it)
+                    .and(BigInteger.valueOf(0xFF))
+                    .toInt()
+                    .toByte()
+            }
         }
         if (v.bitLength() <= 30) {
             val enc = v.shiftLeft(2).or(BigInteger.valueOf(2))
-            return ByteArray(4) { enc.shiftRight(8 * it).and(BigInteger.valueOf(0xFF)).toInt().toByte() }
+            return ByteArray(4) {
+                enc
+                    .shiftRight(8 * it)
+                    .and(BigInteger.valueOf(0xFF))
+                    .toInt()
+                    .toByte()
+            }
         }
         val be = v.toByteArray()
         val n = be.size
@@ -74,19 +84,25 @@ object TransferEngine {
 
     private fun u32Le(v: Int): ByteArray =
         byteArrayOf(
-            (v and 0xFF).toByte(), ((v ushr 8) and 0xFF).toByte(),
-            ((v ushr 16) and 0xFF).toByte(), ((v ushr 24) and 0xFF).toByte(),
+            (v and 0xFF).toByte(),
+            ((v ushr 8) and 0xFF).toByte(),
+            ((v ushr 16) and 0xFF).toByte(),
+            ((v ushr 24) and 0xFF).toByte(),
         )
 
     /**
      * transfer_keep_alive call bytes:
      * [palletIdx, callIdx] + MultiAddress::Id(0x00 + 32B pubkey) + Compact<planck>.
      */
-    fun buildTransferCall(destAddress: String, amountPlanck: BigInteger): ByteArray {
+    fun buildTransferCall(
+        destAddress: String,
+        amountPlanck: BigInteger,
+    ): ByteArray {
         val pub = Ss58.decode(destAddress).second
         require(pub.size == 32) { "destination pubkey != 32 bytes" }
         return byteArrayOf(
-            BALANCES_PALLET_INDEX.toByte(), CALL_TRANSFER_KEEP_ALIVE.toByte(),
+            BALANCES_PALLET_INDEX.toByte(),
+            CALL_TRANSFER_KEEP_ALIVE.toByte(),
         ) + byteArrayOf(0x00) + pub + compactBigInt(amountPlanck)
     }
 
@@ -139,8 +155,7 @@ object TransferEngine {
      * length prefix (required since runtime 1014057; without it the node
      * answers with a wasm unreachable trap).
      */
-    fun extrinsicSubmitHex(ext: ByteArray): String =
-        "0x" + Hex.encode(compactBigInt(BigInteger.valueOf(ext.size.toLong())) + ext)
+    fun extrinsicSubmitHex(ext: ByteArray): String = "0x" + Hex.encode(compactBigInt(BigInteger.valueOf(ext.size.toLong())) + ext)
 
     /**
      * Signs the full transfer signing payload with an sr25519 mini-secret
@@ -160,8 +175,12 @@ object TransferEngine {
         val callBytes = buildTransferCall(destAddress, amountPlanck)
         val payload =
             buildSigningPayload(
-                callBytes, compactLong(nonce), byteArrayOf(0),
-                specVersion, txVersion, genesisBytes,
+                callBytes,
+                compactLong(nonce),
+                byteArrayOf(0),
+                specVersion,
+                txVersion,
+                genesisBytes,
             )
         val sig = Sr25519Sign.sign(seed, payload)
         val ext =

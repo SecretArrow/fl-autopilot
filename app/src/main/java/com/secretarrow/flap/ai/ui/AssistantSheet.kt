@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -137,7 +135,9 @@ fun AssistantSheet(
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("assistantMessages"),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding =
+                    androidx.compose.foundation.layout
+                        .PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (!state.isConfigured) {
@@ -213,8 +213,7 @@ fun AssistantSheet(
                                     MaterialTheme.colorScheme.surfaceVariant
                                 },
                                 CircleShape,
-                            )
-                            .testTag("assistantSend"),
+                            ).testTag("assistantSend"),
                 ) {
                     Icon(
                         Icons.AutoMirrored.Filled.Send,
@@ -255,13 +254,11 @@ private fun MessageBubble(message: AssistantEngine.AssistantMessage) {
                             bottomStart = if (isUser) 16.dp else 4.dp,
                             bottomEnd = if (isUser) 4.dp else 16.dp,
                         ),
-                    )
-                    .border(
+                    ).border(
                         1.dp,
                         if (isUser) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
                         RoundedCornerShape(16.dp),
-                    )
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    ).padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             Text(
                 text = message.content,

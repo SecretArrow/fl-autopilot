@@ -391,7 +391,10 @@ private fun faucetEntry(): NavEntry<NavKey> =
             onRefresh = vm::refreshStatus,
             onClaim = vm::claim,
             onConsumeFeedback = vm::consumeFeedback,
-            onCopyAddress = { com.secretarrow.flap.core.util.copyToClipboard(context, it) },
+            onCopyAddress = {
+                com.secretarrow.flap.core.util
+                    .copyToClipboard(context, it)
+            },
         )
     }
 

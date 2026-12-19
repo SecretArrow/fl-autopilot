@@ -52,6 +52,7 @@ class SubstrateRpc(
     /** The endpoint that answered the last successful call (starts as [rpcUrl]). */
     @Volatile
     private var activeUrl: String = rpcUrl
+
     /** On-chain balance of one address (decimal strings to avoid float loss). */
     data class AccountInfo(
         val address: String,

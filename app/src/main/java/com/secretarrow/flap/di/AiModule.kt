@@ -2,7 +2,6 @@ package com.secretarrow.flap.di
 
 import android.content.Context
 import androidx.room.Room
-import com.secretarrow.flap.ai.AiKeyManager
 import com.secretarrow.flap.ai.ChatCompletionService
 import com.secretarrow.flap.ai.OpenRouterApi
 import com.secretarrow.flap.ai.OpenRouterClient
@@ -18,13 +17,14 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
-/**
+/*
  * AI (OpenRouter) wiring: the dedicated [AiDb] Room database (same migration
  * policy as FlDatabase — destructive fallback on downgrade only), its DAOs,
  * and the [OpenRouterApi] interface binding. The managers
  * ([AiKeyManager], [ChatCompletionService]) are @Inject constructors with
  * @Singleton scope and need no explicit providers.
  */
+
 /**
  * Wall-clock provider for the AI subsystem ([ChatCompletionService] takes
  * `() -> Long` for testable timestamps). Dagger cannot use Kotlin default

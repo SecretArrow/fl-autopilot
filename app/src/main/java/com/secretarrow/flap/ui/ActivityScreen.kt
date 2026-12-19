@@ -25,10 +25,8 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -36,7 +34,6 @@ import com.secretarrow.flap.core.data.db.TransactionEntity
 import com.secretarrow.flap.core.data.db.VoucherEntity
 import com.secretarrow.flap.core.designsystem.EmptyState
 import com.secretarrow.flap.core.designsystem.LoadingState
-import com.secretarrow.flap.core.designsystem.SectionHeader
 import com.secretarrow.flap.core.designsystem.StatCard
 
 /** Activity screen: Transactions / Vouchers / Log tabs. */
@@ -97,7 +94,9 @@ private fun TransactionList(txs: List<TransactionEntity>) {
         return
     }
     LazyColumn(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(txs.size) { index -> TransactionRow(txs[index]) }
@@ -127,7 +126,9 @@ private fun TransactionRow(tx: TransactionEntity) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    tx.kind.lowercase().replace('_', ' ')
+                    tx.kind
+                        .lowercase()
+                        .replace('_', ' ')
                         .replaceFirstChar { it.uppercase() },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -174,7 +175,8 @@ private fun ChainBadge(status: String?) {
         if (finalized) {
             MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f) to MaterialTheme.colorScheme.tertiary
         } else {
-            com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.let { it.warningContainer to it.onWarningContainer }
+            com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current
+                .let { it.warningContainer to it.onWarningContainer }
         }
     Text(
         status,
@@ -194,7 +196,9 @@ private fun ChainBadge(status: String?) {
 @Composable
 private fun VoucherList(state: ActivityUiState) {
     LazyColumn(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+        contentPadding =
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
@@ -311,15 +315,18 @@ private fun LogList(
         if (state.log.isEmpty()) {
             EmptyState(
                 title = "No log entries",
-                body = if (state.logFilter == null) {
-                    "Automation events will appear here."
-                } else {
-                    "No ${state.logFilter!!.name} entries in the recent history."
-                },
+                body =
+                    if (state.logFilter == null) {
+                        "Automation events will appear here."
+                    } else {
+                        "No ${state.logFilter!!.name} entries in the recent history."
+                    },
             )
         } else {
             LazyColumn(
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding =
+                    androidx.compose.foundation.layout
+                        .PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.log.size) { index ->

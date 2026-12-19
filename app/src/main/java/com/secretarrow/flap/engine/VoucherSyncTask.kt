@@ -208,24 +208,25 @@ class VoucherRulesWatchTask
             val faucet =
                 runCatching { faucetRepository.refreshStatus() }.getOrNull()
 
-            val snapshot = buildString {
-                append("{\"flopmesh\":{")
-                append("\"minEscrowFlop\":${live.minEscrowFlop},")
-                append("\"feeMultiplier\":${live.feeMultiplier},")
-                append("\"recommendedDailyGrantFlop\":${live.recommendedDailyGrantFlop},")
-                append("\"head\":${live.head}")
-                append("},\"faucet\":{")
-                if (faucet != null) {
-                    append("\"grantFlop\":${faucet.grantFlop},")
-                    append("\"refillFlop\":${faucet.refillFlop},")
-                    append("\"dailyCapLimitFlop\":${faucet.dailyCapLimitFlop},")
-                    append("\"rolling24hCapFlop\":${faucet.rolling24hCapFlop},")
-                    append("\"minimumRefillSpendFlop\":${faucet.minimumRefillSpendFlop}")
-                } else {
-                    append("\"unavailable\":true")
+            val snapshot =
+                buildString {
+                    append("{\"flopmesh\":{")
+                    append("\"minEscrowFlop\":${live.minEscrowFlop},")
+                    append("\"feeMultiplier\":${live.feeMultiplier},")
+                    append("\"recommendedDailyGrantFlop\":${live.recommendedDailyGrantFlop},")
+                    append("\"head\":${live.head}")
+                    append("},\"faucet\":{")
+                    if (faucet != null) {
+                        append("\"grantFlop\":${faucet.grantFlop},")
+                        append("\"refillFlop\":${faucet.refillFlop},")
+                        append("\"dailyCapLimitFlop\":${faucet.dailyCapLimitFlop},")
+                        append("\"rolling24hCapFlop\":${faucet.rolling24hCapFlop},")
+                        append("\"minimumRefillSpendFlop\":${faucet.minimumRefillSpendFlop}")
+                    } else {
+                        append("\"unavailable\":true")
+                    }
+                    append("}}")
                 }
-                append("}}")
-            }
 
             val previous = dataStore.data.first()[LAST_RULES_KEY]
             if (previous == null) {

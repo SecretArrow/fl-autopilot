@@ -7,7 +7,6 @@ import com.secretarrow.flap.ai.ChatCompletionService
 import com.secretarrow.flap.ai.NoAiKeyAvailable
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -47,18 +46,19 @@ class PromptAiVerifier
             val reply =
                 withTimeoutOrNull(TIMEOUT_MS) {
                     runCatching {
-                        chat.complete(
-                            purpose = AiPurpose.ANALYSIS,
-                            messages =
-                                listOf(
-                                    AiChatMessage(
-                                        role = "user",
-                                        content = comparisonPrompt(a, b),
+                        chat
+                            .complete(
+                                purpose = AiPurpose.ANALYSIS,
+                                messages =
+                                    listOf(
+                                        AiChatMessage(
+                                            role = "user",
+                                            content = comparisonPrompt(a, b),
+                                        ),
                                     ),
-                                ),
-                            temperature = 0.0,
-                            maxTokens = 64,
-                        ).content
+                                temperature = 0.0,
+                                maxTokens = 64,
+                            ).content
                     }.getOrNull()
                 } ?: return null
             return parseVerdict(reply)
@@ -97,7 +97,10 @@ class PromptAiVerifier
 
         // Minimal hand-rolled JSON field readers (avoids pulling a JSON parser
         // dependency into this class; the object shape is fixed and tiny).
-        private fun jsonBool(body: String, key: String): Boolean? {
+        private fun jsonBool(
+            body: String,
+            key: String,
+        ): Boolean? {
             val idx = body.indexOf("\"$key\"")
             if (idx < 0) return null
             val rest = body.substring(idx).dropWhile { it != ':' }.drop(1)
@@ -108,12 +111,18 @@ class PromptAiVerifier
             }
         }
 
-        private fun jsonInt(body: String, key: String): Int? {
+        private fun jsonInt(
+            body: String,
+            key: String,
+        ): Int? {
             val raw = jsonRawValue(body, key) ?: return null
             return raw.trim().toIntOrNull()
         }
 
-        private fun jsonString(body: String, key: String): String? {
+        private fun jsonString(
+            body: String,
+            key: String,
+        ): String? {
             val raw = jsonRawValue(body, key) ?: return null
             val trimmed = raw.trim()
             if (!trimmed.startsWith("\"")) return null
@@ -122,7 +131,10 @@ class PromptAiVerifier
             return trimmed.substring(1, endQuote)
         }
 
-        private fun jsonRawValue(body: String, key: String): String? {
+        private fun jsonRawValue(
+            body: String,
+            key: String,
+        ): String? {
             val idx = body.indexOf("\"$key\"")
             if (idx < 0) return null
             val rest = body.substring(idx).dropWhile { it != ':' }.drop(1)

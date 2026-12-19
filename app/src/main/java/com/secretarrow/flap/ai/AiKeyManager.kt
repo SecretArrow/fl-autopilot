@@ -16,7 +16,9 @@ import kotlinx.serialization.json.Json
  * Raised when a completion is requested but no key is selectable (none
  * stored, all disabled, all cooling down, or all known-invalid).
  */
-class NoAiKeyAvailable(message: String) : Exception(message)
+class NoAiKeyAvailable(
+    message: String,
+) : Exception(message)
 
 /**
  * Redacts raw key material from any string: every `sk-or…` style token is
@@ -24,13 +26,14 @@ class NoAiKeyAvailable(message: String) : Exception(message)
  * Used on every error message before it is stored, logged or displayed.
  */
 fun redactKeyMaterial(text: String): String =
-    text.replace(OPENROUTER_KEY_REGEX) { m ->
-        val key = m.value
-        if (key.length > 8) "sk-or…" + key.takeLast(4) else "sk-or…"
-    }.replace(GENERIC_SECRET_REGEX) { m ->
-        val secret = m.value
-        if (secret.length > 8) "sk-…" + secret.takeLast(4) else "sk-…"
-    }
+    text
+        .replace(OPENROUTER_KEY_REGEX) { m ->
+            val key = m.value
+            if (key.length > 8) "sk-or…" + key.takeLast(4) else "sk-or…"
+        }.replace(GENERIC_SECRET_REGEX) { m ->
+            val secret = m.value
+            if (secret.length > 8) "sk-…" + secret.takeLast(4) else "sk-…"
+        }
 
 private val OPENROUTER_KEY_REGEX = Regex("""sk-or-[A-Za-z0-9_-]{8,}""")
 private val GENERIC_SECRET_REGEX = Regex("""sk-[A-Za-z0-9_-]{16,}""")
@@ -217,14 +220,12 @@ class AiKeyManager
                 .filter { entity ->
                     val status = runCatching { KeyStatus.valueOf(entity.status) }.getOrDefault(KeyStatus.UNKNOWN)
                     status == KeyStatus.VALID || status == KeyStatus.UNKNOWN
-                }
-                .filter { entity -> (entity.cooldownUntilEpochMs ?: 0) <= now }
+                }.filter { entity -> (entity.cooldownUntilEpochMs ?: 0) <= now }
                 .sortedWith(
                     compareByDescending<AiKeyEntity> { it.preferred }
                         .thenBy { it.priority }
                         .thenBy { it.createdAtEpochMs },
-                )
-                .firstOrNull()
+                ).firstOrNull()
                 ?.toDomain()
         }
 
@@ -297,11 +298,13 @@ class AiKeyManager
         }
 
         /** Display rows for the UI: key + redacted form (never ciphertext/plaintext). */
-        suspend fun toDisplay(): List<AiKeyDisplay> = keyDao.all().map { it.toDomain() to displayKey(it.id) }
-            .map { (key, redacted) -> AiKeyDisplay(key = key, redactedKey = redacted ?: "sk-or…") }
+        suspend fun toDisplay(): List<AiKeyDisplay> =
+            keyDao
+                .all()
+                .map { it.toDomain() to displayKey(it.id) }
+                .map { (key, redacted) -> AiKeyDisplay(key = key, redactedKey = redacted ?: "sk-or…") }
 
-        private fun decodeUsage(raw: String?): KeyUsage =
-            raw?.let { runCatching { json.decodeFromString(KeyUsage.serializer(), it) }.getOrNull() } ?: KeyUsage()
+        private fun decodeUsage(raw: String?): KeyUsage = raw?.let { runCatching { json.decodeFromString(KeyUsage.serializer(), it) }.getOrNull() } ?: KeyUsage()
 
         private fun AiKeyEntity.toDomain(): AiApiKey =
             AiApiKey(

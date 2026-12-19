@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,7 +35,6 @@ import androidx.compose.ui.unit.dp
 import com.secretarrow.flap.automation.TaskId
 import com.secretarrow.flap.core.designsystem.BannerSeverity
 import com.secretarrow.flap.core.designsystem.EmptyState
-import com.secretarrow.flap.core.designsystem.FlButton
 import com.secretarrow.flap.core.designsystem.FlOutlinedButton
 import com.secretarrow.flap.core.designsystem.FlTextButton
 import com.secretarrow.flap.core.designsystem.InlineBanner
@@ -73,7 +71,8 @@ fun TasksScreen(
                 .fillMaxSize()
                 .testTag("tasks"),
         contentPadding =
-            androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 24.dp),
+            androidx.compose.foundation.layout
+                .PaddingValues(horizontal = 16.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -127,7 +126,10 @@ fun TasksScreen(
             title = { Text("Turn automation off?") },
             text = { Text("No automated task will run. You can re-enable anytime.") },
             confirmButton = {
-                TextButton(onClick = { masterConfirmOff = false; onSetMasterEnabled(false) }) { Text("Turn off") }
+                TextButton(onClick = {
+                    masterConfirmOff = false
+                    onSetMasterEnabled(false)
+                }) { Text("Turn off") }
             },
             dismissButton = { TextButton(onClick = { masterConfirmOff = false }) { Text("Cancel") } },
         )

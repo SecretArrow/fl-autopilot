@@ -202,7 +202,8 @@ class MinerSelector
             // Preferred miner override — honored when it has a usable offer,
             // never forced when it does not.
             val preferredCandidate =
-                preferred?.let { address -> candidates.filter { it.offer.minerAddress == address } }
+                preferred
+                    ?.let { address -> candidates.filter { it.offer.minerAddress == address } }
                     ?.maxByOrNull { it.total }
             val chosen =
                 preferredCandidate
@@ -212,7 +213,10 @@ class MinerSelector
 
             val model =
                 settings.inferenceModel?.trim()?.takeIf { it.isNotBlank() }
-                    ?: chosen.miner?.model?.trim()?.takeIf { it.isNotBlank() }
+                    ?: chosen.miner
+                        ?.model
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
                     ?: DEFAULT_MODEL
             val reasons =
                 buildList {
@@ -292,6 +296,5 @@ class MinerSelectionTask
                 TaskOutcome.Error("miner selection failed: ${e.message ?: e.javaClass.simpleName}")
             }
 
-        private fun shortAddress(address: String): String =
-            if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
+        private fun shortAddress(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
     }
