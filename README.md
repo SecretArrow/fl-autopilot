@@ -69,6 +69,6 @@ kontrak gelombang pengerjaan: [WAVE_CONTRACTS.md](WAVE_CONTRACTS.md).
 
 ## Status
 
-v0.1.0 — vertical slice lengkap: semua modul inti + UI + test. Kekurangan
-yang diketahui ada di [FLOP-AutoPilot-status](../download/FLOP-AutoPilot-status-v0.1.0.md):
-belum ada instrumented test (Espresso) dan belum ada smoke test di device nyata.
+v0.1.0 — vertical slice lengkap: semua modul inti + UI + test. Rincian
+gelombang pengerjaan, artefak APK, dan utang teknis ada di
+[docs/STATUS.md](docs/STATUS.md); APK tersedia di GitHub Releases.
