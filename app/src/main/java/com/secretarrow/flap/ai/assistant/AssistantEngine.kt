@@ -3,7 +3,6 @@ package com.secretarrow.flap.ai.assistant
 import com.secretarrow.flap.ai.AiChatMessage
 import com.secretarrow.flap.ai.AiPurpose
 import com.secretarrow.flap.automation.TaskConfigStore
-import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.engine.NetworkMonitor
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
@@ -44,7 +43,6 @@ class AssistantEngine
     constructor(
         private val provider: AiProvider,
         private val tools: Set<@JvmSuppressWildcards ToolExecutor>,
-        private val walletRepository: WalletRepository,
         private val networkMonitor: NetworkMonitor,
         private val configStore: TaskConfigStore,
     ) {

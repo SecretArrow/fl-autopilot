@@ -48,7 +48,6 @@ fun FaucetScreen(
     onRefresh: () -> Unit,
     onClaim: () -> Unit,
     onConsumeFeedback: () -> Unit,
-    onCopyAddress: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (state.loading) {
@@ -107,7 +106,7 @@ fun FaucetScreen(
             item { EmptyState(title = "No claims yet", body = "Your faucet claim attempts will appear here with their outcomes.") }
         } else {
             items(state.history.size) { index ->
-                ClaimRow(state.history[index], onCopyAddress)
+                ClaimRow(state.history[index])
             }
         }
         item { Spacer(Modifier.height(72.dp)) }
@@ -269,10 +268,7 @@ private fun EligibilityCard(
 }
 
 @Composable
-private fun ClaimRow(
-    record: ClaimRecord,
-    onCopyAddress: (String) -> Unit,
-) {
+private fun ClaimRow(record: ClaimRecord) {
     Column(
         modifier =
             Modifier

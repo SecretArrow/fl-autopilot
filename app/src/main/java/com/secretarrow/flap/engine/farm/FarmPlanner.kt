@@ -1,6 +1,5 @@
 package com.secretarrow.flap.engine.farm
 
-import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.di.IoDispatcher
 import com.secretarrow.flap.engine.BalanceProvider
 import com.secretarrow.flap.engine.mailbox.MailboxClient
@@ -44,7 +43,6 @@ class FarmPlanner
         private val mailbox: MailboxClient,
         private val oracle: CapacityOracle,
         private val balanceProvider: BalanceProvider,
-        private val walletRepository: WalletRepository,
         @IoDispatcher private val io: CoroutineDispatcher,
     ) {
         private val planFlow = MutableStateFlow(emptyPlan())
@@ -75,8 +73,9 @@ class FarmPlanner
                 val balance =
                     try {
                         balanceProvider.freeFlop(address)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
                         planFlow.value = emptyPlan()
                         return@withContext planFlow.value
                     }
@@ -84,8 +83,9 @@ class FarmPlanner
                 val offers =
                     try {
                         mailbox.fetchOffers(FarmMath.QWEN3_14B_MODEL_HASH)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
                         emptyList()
                     }
                 val endpoints = mailbox.minerEndpoints()

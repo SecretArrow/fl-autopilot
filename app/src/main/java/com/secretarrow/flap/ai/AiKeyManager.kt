@@ -188,14 +188,12 @@ class AiKeyManager
                         is OrException.OrInvalidKey -> KeyStatus.INVALID
                         is OrException.OrRateLimited -> KeyStatus.RATE_LIMITED
                         is OrException.OrNoCredits -> KeyStatus.NO_CREDITS
+                        // Network/server problems say nothing about the key: keep
+                        // the previous status instead of slating a working key.
+                        is OrException.OrNetworkError, is OrException.OrTimeout, is OrException.OrServerError ->
+                            runCatching { KeyStatus.valueOf(entity.status) }.getOrDefault(KeyStatus.ERROR)
                         else -> KeyStatus.ERROR
                     }
-                if (e is OrException.OrNetworkError || e is OrException.OrTimeout || e is OrException.OrServerError) {
-                    // Network/server problems say nothing about the key: keep
-                    // the previous status instead of slating a working key.
-                    val previous = entity.status
-                    newStatus = runCatching { KeyStatus.valueOf(previous) }.getOrDefault(KeyStatus.ERROR)
-                }
             }
             val updated =
                 entity.copy(

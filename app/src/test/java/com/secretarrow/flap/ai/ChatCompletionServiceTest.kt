@@ -42,7 +42,7 @@ class ChatCompletionServiceTest {
         notifier = RecordingAiNotifier()
         dataStore = TestDataStores.preferenceDataStore()
         settingsStore = AiSettingsStore(dataStore)
-        catalog = AiModelCatalog(api, dataStore, settingsStore) { now }
+        catalog = AiModelCatalog(api, dataStore) { now }
         keyManager =
             AiKeyManager(
                 keyDao,

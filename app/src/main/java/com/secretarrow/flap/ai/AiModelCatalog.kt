@@ -54,7 +54,6 @@ class AiModelCatalog
     constructor(
         private val api: OpenRouterApi,
         private val dataStore: DataStore<Preferences>,
-        private val settingsStore: AiSettingsStore,
         private val clock: () -> Long = System::currentTimeMillis,
     ) {
         private val mutex = Mutex()

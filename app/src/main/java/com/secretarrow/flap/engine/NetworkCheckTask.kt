@@ -95,8 +95,9 @@ class NetworkCheckTask
                     } else {
                         TaskOutcome.Ok("${describe(health)} (degraded)", mutated = true)
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
                     TaskOutcome.Error("network check failed: ${e.message ?: e.javaClass.simpleName}")
                 }
             }

@@ -40,7 +40,7 @@ object FarmMath {
     const val TURNS: Int = 4
 
     /** Total G_n of one 4-turn session (4 × 1.875.781). */
-    val GN_PER_SESSION: Long = GN_PER_TURN * TURNS
+    const val GN_PER_SESSION: Long = GN_PER_TURN * TURNS
 
     /** Escrow of one farm session (playbook §2). */
     const val SESSION_ESCROW_FLOP: Double = 0.5

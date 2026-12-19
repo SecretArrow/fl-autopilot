@@ -8,10 +8,8 @@ import java.util.Locale
  * unit tests (see `ui/UiFormattingTest.kt`).
  */
 object UiFormatting {
-    /** One minute / hour / day in milliseconds. */
+    /** One minute in milliseconds. */
     private const val MINUTE_MS = 60_000L
-    private const val HOUR_MS = 3_600_000L
-    private const val DAY_MS = 86_400_000L
 
     /**
      * Formats a FLOP amount for display: 4-6 significant decimals, never

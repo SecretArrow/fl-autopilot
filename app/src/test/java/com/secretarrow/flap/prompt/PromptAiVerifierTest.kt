@@ -71,7 +71,7 @@ class PromptAiVerifierTest {
                     override suspend fun assessSimilarity(
                         a: String,
                         b: String,
-                    ): SimilarityVerdict? = throw IllegalStateException("boom")
+                    ): SimilarityVerdict? = error("boom")
                 }
             val forge = forgeWith(throwing)
             val l = ledger()

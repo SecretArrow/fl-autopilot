@@ -385,16 +385,11 @@ private fun faucetEntry(): NavEntry<NavKey> =
     NavEntry(FaucetRoute) {
         val vm: FaucetViewModel = hiltViewModel()
         val state by vm.uiState.collectAsStateWithLifecycle()
-        val context = LocalContext.current
         FaucetScreen(
             state = state,
             onRefresh = vm::refreshStatus,
             onClaim = vm::claim,
             onConsumeFeedback = vm::consumeFeedback,
-            onCopyAddress = {
-                com.secretarrow.flap.core.util
-                    .copyToClipboard(context, it)
-            },
         )
     }
 

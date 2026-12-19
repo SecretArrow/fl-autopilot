@@ -45,10 +45,7 @@ class SchedulerEngine
         private val taskLocks = ConcurrentHashMap<TaskId, Mutex>()
 
         /** The effective interval of a task: the configured value clamped to its floor. */
-        fun effectiveInterval(
-            taskId: TaskId,
-            config: TaskConfig,
-        ): Long = config.effectiveIntervalSeconds
+        fun effectiveInterval(config: TaskConfig): Long = config.effectiveIntervalSeconds
 
         /**
          * One scheduler pass. Safe to call concurrently (per-task mutexes); cheap
@@ -167,7 +164,6 @@ class SchedulerEngine
 
         /** Rolling 24 h daily window reset; null = allowed, non-null = skip reason. */
         private fun dailyCheck(
-            taskId: TaskId,
             cfg: TaskConfig,
             state: TaskRuntime?,
             t: Long,
@@ -189,7 +185,6 @@ class SchedulerEngine
             val lock = taskLocks.computeIfAbsent(taskId) { Mutex() }
             val outcome =
                 lock.withLock {
-                    val t0 = now()
                     configStore.updateState(taskId) { it.copy(running = true) }
                     val task = registry.task(taskId)
                     val outcome: TaskOutcome =
@@ -263,11 +258,11 @@ class SchedulerEngine
                     base.copy(
                         consecutiveFailures = 0,
                         autoPaused = false,
-                        nextRunAtEpochMs = t + effectiveInterval(taskId, currentConfig(taskId)),
+                        nextRunAtEpochMs = t + effectiveInterval(currentConfig(taskId)),
                     )
                 is TaskOutcome.Skipped ->
                     base.copy(
-                        nextRunAtEpochMs = t + effectiveInterval(taskId, currentConfig(taskId)),
+                        nextRunAtEpochMs = t + effectiveInterval(currentConfig(taskId)),
                     )
                 is TaskOutcome.Error -> {
                     val failures = state.consecutiveFailures + 1
@@ -297,14 +292,6 @@ class SchedulerEngine
             return lastConfigs[taskId] ?: AutomationDefaults.config(taskId)
         }
 
-        /** Configs observed from the store for the pure transition path. */
-        @Volatile
-        private var lastConfigs: Map<TaskId, TaskConfig> = emptyMap()
-
-        private suspend fun refreshConfigs() {
-            lastConfigs = configStore.configs.first()
-        }
-
         private suspend fun recordSkip(
             taskId: TaskId,
             reason: String,
@@ -314,7 +301,7 @@ class SchedulerEngine
                 st.copy(
                     lastResult = "skipped: $reason",
                     lastResultOk = null,
-                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + effectiveInterval(taskId, currentConfig(taskId))),
+                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + effectiveInterval(currentConfig(taskId))),
                 )
             }
             logDao.insert(

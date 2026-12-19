@@ -133,8 +133,9 @@ class InferenceRunTask
         override suspend fun execute(ctx: TaskContext): TaskOutcome =
             try {
                 withContext(io) { run(ctx) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 TaskOutcome.Error("inference run failed: ${e.message ?: e.javaClass.simpleName}")
             }
 
@@ -181,7 +182,7 @@ class InferenceRunTask
             // (f) The spend — under the global spend lock, with a fresh op id
             // recorded in the scheduler state lane for idempotency.
             val opId = spendingGuard.newOpId("session")
-            val prompt = buildPrompt(settings.inferencePromptMode, settings.inferenceFixedPrompt, opId)
+            val prompt = buildPrompt(settings.inferencePromptMode, settings.inferenceFixedPrompt)
             val maxTokens = settings.inferenceMaxTokens.coerceIn(MIN_TOKENS, MAX_TOKENS)
             configStore.updateState(taskId) { it.copy(pendingOpId = opId) }
 
@@ -260,7 +261,6 @@ class InferenceRunTask
         private suspend fun buildPrompt(
             mode: String,
             fixedPrompt: String,
-            opId: String,
         ): String =
             if (mode.equals(FIXED_MODE, ignoreCase = true) && fixedPrompt.isNotBlank()) {
                 fixedPrompt

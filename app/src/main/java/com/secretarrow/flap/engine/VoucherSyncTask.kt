@@ -103,8 +103,9 @@ class VoucherSyncTask
         override suspend fun execute(ctx: TaskContext): TaskOutcome =
             try {
                 withContext(io) { run(ctx) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 TaskOutcome.Error("voucher sync failed: ${e.message ?: e.javaClass.simpleName}")
             }
 
@@ -194,8 +195,9 @@ class VoucherRulesWatchTask
         override suspend fun execute(ctx: TaskContext): TaskOutcome =
             try {
                 withContext(io) { run(ctx) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 TaskOutcome.Error("voucher rules watch failed: ${e.message ?: e.javaClass.simpleName}")
             }
 

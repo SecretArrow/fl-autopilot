@@ -27,7 +27,7 @@ class AiModelCatalogTest {
     private fun newCatalog(api: FakeOpenRouterApi = FakeOpenRouterApi()): AiModelCatalog {
         val dataStore = TestDataStores.preferenceDataStore()
         val settingsStore = AiSettingsStore(dataStore)
-        return AiModelCatalog(api = api, dataStore = dataStore, settingsStore = settingsStore, clock = { 1L })
+        return AiModelCatalog(api = api, dataStore = dataStore, clock = { 1L })
     }
 
     @Test
@@ -219,7 +219,6 @@ class AiModelCatalogTest {
                 AiModelCatalog(
                     api = failing,
                     dataStore = TestDataStores.preferenceDataStore(),
-                    settingsStore = AiSettingsStore(TestDataStores.preferenceDataStore()),
                     clock = { 1L },
                 )
             // New instance, empty cache → refresh fails → cache stays empty, typed error propagates.

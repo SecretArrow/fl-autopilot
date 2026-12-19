@@ -82,8 +82,9 @@ class MinerDiscoveryTask
                     message = "${discovered.size} miners (${discovered.count { it.ready }} ready)",
                     mutated = entities.isNotEmpty(),
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 TaskOutcome.Error("flopmesh unreachable: ${e.message ?: e.javaClass.simpleName}")
             }
 

@@ -64,8 +64,9 @@ class SettlementCheckTask
         override suspend fun execute(ctx: TaskContext): TaskOutcome =
             try {
                 withContext(io) { run(ctx) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 TaskOutcome.Error("settlement check failed: ${e.message ?: e.javaClass.simpleName}")
             }
 

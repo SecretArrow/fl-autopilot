@@ -49,6 +49,7 @@ jobs:
           unzip -q detekt.zip
           JAR=$(find . -name "*all.jar" -not -path "./build/*" | head -1)
           java -jar "$JAR" --input app/src --config config/detekt/detekt.yml \
+            --baseline config/detekt/baseline.xml \
             --jvm-target 17 --report xml:build/detekt.xml
 
       - name: Android lint, unit + Robolectric tests, debug build

@@ -112,8 +112,9 @@ class FarmShooter
                                                         "farm shot $index: " +
                                                             PromptTexts.SHOT_PROMPTS[index % PromptTexts.SHOT_PROMPTS.size],
                                                 )
+                                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                                throw e
                                             } catch (e: Exception) {
-                                                if (e is kotlinx.coroutines.CancellationException) throw e
                                                 FarmSessionResult(
                                                     status = FarmSessionStatus.FAILED,
                                                     sessionId = null,

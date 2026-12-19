@@ -401,14 +401,6 @@ object BackupExporter {
         val phrase: String,
     )
 
-    /** Container parts of a v1-auto file (header already checked). */
-    private class AutopilotContainer(
-        val salt: ByteArray,
-        val iv: ByteArray,
-        val payload: ByteArray,
-        val vaultCopy: ByteArray?,
-    )
-
     private val AUTOPILOT_JSON = Json { ignoreUnknownKeys = true }
 
     /** Decodes one base64 `name:` line of the envelope; null when absent. */

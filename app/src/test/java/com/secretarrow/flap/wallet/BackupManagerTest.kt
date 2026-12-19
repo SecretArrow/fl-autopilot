@@ -377,7 +377,6 @@ class BackupManagerTest {
 
     companion object {
         private const val PASSPHRASE = "correct horse battery staple"
-        private const val TEST_MNEMONIC = "legal winner thank year wave sausage worth useful legal winner thank yellow"
         private const val OTHER_MNEMONIC = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
     }
 }

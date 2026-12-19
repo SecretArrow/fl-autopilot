@@ -286,11 +286,10 @@ class SubstrateRpc(
         }
         val json =
             try {
-                Json.parseToJsonElement(response.body)
+                Json.parseToJsonElement(response.body) as? JsonObject
             } catch (e: Exception) {
-                throw RpcEndpointException("RPC $method on $url returned invalid JSON: ${e.message}")
-            } as? JsonObject
-                ?: throw RpcEndpointException("RPC $method on $url returned invalid JSON")
+                null
+            } ?: throw RpcEndpointException("RPC $method on $url returned invalid JSON")
         val error = json["error"]
         if (error != null && error !is kotlinx.serialization.json.JsonNull) {
             error("RPC $method failed: $error")

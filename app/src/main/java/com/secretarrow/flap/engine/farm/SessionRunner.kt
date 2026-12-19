@@ -337,8 +337,9 @@ class SessionRunner
         private suspend fun currentHead(): Long? =
             try {
                 meshApi.live().head
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
                 null
             }
 
@@ -351,8 +352,9 @@ class SessionRunner
             val summary =
                 try {
                     meshApi.voucherSummary(address)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
                     null
                 } ?: return null
             val before = voucherDao.lastConfirmedTotal(address) ?: 0.0
