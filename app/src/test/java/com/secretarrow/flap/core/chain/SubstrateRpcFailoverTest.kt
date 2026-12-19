@@ -29,7 +29,7 @@ class SubstrateRpcFailoverTest {
                 .body("bad gateway")
                 .build(),
         )
-        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
+        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}"}"""))
         try {
             val rpc =
                 SubstrateRpc(
@@ -39,7 +39,7 @@ class SubstrateRpcFailoverTest {
                 )
             assertEquals("0x" + "00".repeat(32), rpc.genesisHash())
             // The winning endpoint is pinned for subsequent calls.
-            alive.enqueue(ok("""{"result":"0x${"11".repeat(32)}}"""))
+            alive.enqueue(ok("""{"result":"0x${"11".repeat(32)}"}"""))
             rpc.genesisHash()
             assertEquals(1, dead.requestCount)
             assertEquals(2, alive.requestCount)
@@ -58,7 +58,7 @@ class SubstrateRpcFailoverTest {
 
         val alive = MockWebServer()
         alive.start()
-        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
+        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}"}"""))
         try {
             val rpc =
                 SubstrateRpc(
@@ -85,7 +85,7 @@ class SubstrateRpcFailoverTest {
                 .body("boom")
                 .build(),
         )
-        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}}"""))
+        alive.enqueue(ok("""{"result":"0x${"00".repeat(32)}"}"""))
         try {
             val failures = mutableListOf<String>()
             val recoveries = mutableListOf<String>()
