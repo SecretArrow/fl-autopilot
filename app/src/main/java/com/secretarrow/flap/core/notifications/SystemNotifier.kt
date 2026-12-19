@@ -171,7 +171,7 @@ class SystemNotifier
             applyChannelPrefs(category, prefs)
 
             if (!hasPostPermission()) return
-            if (!manager.areNotificationsEnabled()) return
+            if (!hasPostPermission() || !manager.areNotificationsEnabled()) return
             if (prefs != null) {
                 if (!prefs.enabled) return
                 if (prefs.failuresOnly && !isFailure(title, text)) return
@@ -212,7 +212,7 @@ class SystemNotifier
                     }
                 if (active.size > 1) postGroupSummary(category, groupKey, active.size)
             }
-            runCatching { manager.notify(id, builder.build()) }
+            if (hasPostPermission()) runCatching { manager.notify(id, builder.build()) }
         }
 
         override fun postService(
@@ -246,7 +246,7 @@ class SystemNotifier
             // visible notification while the foreground service runs. Still skip
             // (never crash) when POST_NOTIFICATIONS is missing on 33+.
             if (!hasPostPermission()) return
-            runCatching { manager.notify(NotifIds.ID_SERVICE, builder.build()) }
+            if (hasPostPermission()) runCatching { manager.notify(NotifIds.ID_SERVICE, builder.build()) }
         }
 
         override fun cancel(id: Int) {
@@ -393,7 +393,7 @@ class SystemNotifier
                     .setGroupSummary(true)
                     .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                     .build()
-            runCatching { manager.notify(NotifIds.summaryId(category), summary) }
+            if (hasPostPermission()) runCatching { manager.notify(NotifIds.summaryId(category), summary) }
         }
 
         private fun channelNameRes(category: NotifCategory): Int =
