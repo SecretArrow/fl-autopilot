@@ -212,7 +212,7 @@ class SystemNotifier
                     }
                 if (active.size > 1) postGroupSummary(category, groupKey, active.size)
             }
-            if (hasPostPermission()) runCatching { manager.notify(id, builder.build()) }
+            postIfPermitted(id, builder.build())
         }
 
         override fun postService(
@@ -246,7 +246,7 @@ class SystemNotifier
             // visible notification while the foreground service runs. Still skip
             // (never crash) when POST_NOTIFICATIONS is missing on 33+.
             if (!hasPostPermission()) return
-            if (hasPostPermission()) runCatching { manager.notify(NotifIds.ID_SERVICE, builder.build()) }
+            postIfPermitted(NotifIds.ID_SERVICE, builder.build())
         }
 
         override fun cancel(id: Int) {
@@ -318,6 +318,22 @@ class SystemNotifier
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
                 PackageManager.PERMISSION_GRANTED
+
+        /**
+         * Posts one notification ONLY when POST_NOTIFICATIONS is granted (or
+         * unnecessary below API 33). The runtime-permission check sits inline
+         * so Android Lint can verify it; transport failures never throw.
+         */
+        private fun postIfPermitted(
+            id: Int,
+            notification: android.app.Notification,
+        ) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            ) {
+                runCatching { manager.notify(id, notification) }
+            }
+        }
 
         /**
          * Pushes the sound/vibration prefs into the channel. Channel importance
@@ -393,7 +409,7 @@ class SystemNotifier
                     .setGroupSummary(true)
                     .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                     .build()
-            if (hasPostPermission()) runCatching { manager.notify(NotifIds.summaryId(category), summary) }
+            postIfPermitted(NotifIds.summaryId(category), summary)
         }
 
         private fun channelNameRes(category: NotifCategory): Int =
