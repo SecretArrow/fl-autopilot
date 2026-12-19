@@ -85,7 +85,7 @@ class SchedulerEngine
                 val executed = mutableListOf<TaskId>()
                 for (id in due) {
                     if (!startGatePassed((configs[id] ?: continue), configStore.states.first()[id], t)) continue
-                    val daily = dailyCheck(id, configs[id] ?: continue, configStore.states.first()[id], t)
+                    val daily = dailyCheck(configs[id] ?: continue, configStore.states.first()[id], t)
                     if (daily != null) {
                         recordSkip(id, daily, t)
                         continue
@@ -285,12 +285,7 @@ class SchedulerEngine
             }
         }
 
-        private fun currentConfig(taskId: TaskId): TaskConfig {
-            // Configs are read once per executeTask by callers; for the pure
-            // transition the recommended default is a safe fallback — the real
-            // value is injected via applyOutcomeFromConfig in tests.
-            return lastConfigs[taskId] ?: AutomationDefaults.config(taskId)
-        }
+        private fun currentConfig(taskId: TaskId): TaskConfig = AutomationDefaults.config(taskId)
 
         private suspend fun recordSkip(
             taskId: TaskId,
