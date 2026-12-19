@@ -23,13 +23,14 @@ import kotlinx.serialization.json.jsonObject
  *     health, enabled tasks, tool table);
  *  2. loop: [AiProvider.completeWithTools];
  *     - [AiToolTurn.TextTurn] → final reply, turn ends;
- *     - [AiToolTurn.ToolCallsTurn] → for each call (capped at [MAX_TOOL_CALLS_PER_TURN]
- *       executed or pending per turn):
- *         * unknown tool / unparseable args → recorded FAIL, result fed back;
- *         * read-only tool → executed immediately, result fed back;
- *         * write tool → recorded PENDING as a [PendingToolCall], NOT executed;
- *       all results are appended as compact JSON user messages and the loop
- *       continues so the model can finish its reasoning;
+ *     - [AiToolTurn.ToolCallsTurn] → the call batch (capped at
+ *       [MAX_TOOL_CALLS_PER_TURN] executed or pending per turn) is dispatched
+ *       CONCURRENTLY — every read-only tool runs in its own coroutine at the
+ *       same time (multi-tasking), so three 2-second lookups finish in ~2 s
+ *       instead of ~6 s; write tools are collected as [PendingToolCall]
+ *       confirmations in the same pass. Results are appended to the
+ *       conversation in CALL ORDER (deterministic) so the model sees stable,
+ *       reproducible feedback.
  *     - [AiToolTurn.ErrorTurn] → honest error message, turn ends.
  *  3. the final [AssistantMessage] notes pending confirmations when any.
  *
@@ -157,13 +158,14 @@ class AssistantEngine
                     )
                 }
                 is AiToolTurn.ToolCallsTurn -> {
-                    var capped = false
-                    for (call in turnResult.calls) {
-                        if (executed.size + pendings.size >= MAX_TOOL_CALLS_PER_TURN) {
-                            capped = true
-                            break
-                        }
-                        val outcome = handleCall(call, context, executed, pendings)
+                    val accepted = turnResult.calls.take(MAX_TOOL_CALLS_PER_TURN - executed.size - pendings.size)
+                    val capped = accepted.size < turnResult.calls.size
+                    // MULTI-TASKING: the whole batch runs concurrently; records
+                    // are applied and fed back in call order afterwards.
+                    val outcomes = executeBatchConcurrently(accepted, context)
+                    for (outcome in outcomes) {
+                        outcome.record?.let { executed += it }
+                        outcome.pending?.let { pendings[it.id] = it }
                         if (outcome.route != null) route = outcome.route
                         conversation += outcome.feedMessage
                     }
@@ -321,14 +323,14 @@ class AssistantEngine
                         executed,
                     )
                 is AiToolTurn.ToolCallsTurn -> {
+                    val executedBase = executed.size
+                    val accepted = turnResult.calls.take(MAX_TOOL_CALLS_PER_TURN - executedBase - pendings.size)
+                    val capped = accepted.size < turnResult.calls.size
                     val moreExecuted = mutableListOf<ExecutedTool>()
-                    var capped = false
-                    for (call in turnResult.calls) {
-                        if (executed.size + moreExecuted.size + pendings.size >= MAX_TOOL_CALLS_PER_TURN) {
-                            capped = true
-                            break
-                        }
-                        val outcome = handleCall(call, context, moreExecuted, pendings)
+                    val outcomes = executeBatchConcurrently(accepted, context)
+                    for (outcome in outcomes) {
+                        outcome.record?.let { moreExecuted += it }
+                        outcome.pending?.let { pendings[it.id] = it }
                         conversation += outcome.feedMessage
                     }
                     if (capped) {
@@ -354,58 +356,94 @@ class AssistantEngine
     }
 
     /** Outcome of handling one model tool call. */
-    private class CallOutcome(val feedMessage: AiChatMessage, val route: String?)
+    private class CallOutcome(
+        val feedMessage: AiChatMessage,
+        val route: String?,
+        val record: ExecutedTool? = null,
+        val pending: PendingToolCall? = null,
+    )
 
-    /** Executes/defers one call, records it and produces the feedback message. */
+    /**
+     * Dispatches a batch of model tool calls CONCURRENTLY. Read-only tools run
+     * in parallel coroutines; write tools and validation failures settle
+     * instantly as records/pendings. The returned list preserves CALL ORDER
+     * (awaitAll over the ordered async children), so feedback stays
+     * deterministic for the model.
+     */
+    private suspend fun executeBatchConcurrently(
+        calls: List<ToolCall>,
+        context: AssistantSessionContext,
+    ): List<CallOutcome> =
+        if (calls.isEmpty()) {
+            emptyList()
+        } else {
+            kotlinx.coroutines.coroutineScope {
+                calls.map { call -> kotlinx.coroutines.async { handleCall(call, context) } }
+                    .let { deferred ->
+                        kotlinx.coroutines.awaitAll(deferred)
+                    }
+            }
+        }
+
+    /** Executes/defers one call WITHOUT touching shared state and returns its outcome. */
     private suspend fun handleCall(
         call: ToolCall,
         context: AssistantSessionContext,
-        executed: MutableList<ExecutedTool>,
-        pendings: LinkedHashMap<String, PendingToolCall>,
     ): CallOutcome {
         val executor = toolByName[call.name]
         if (executor == null) {
             val reason = "unknown tool '${call.name}'"
-            executed += ExecutedTool(call.name, call.argsJson, reason, STATUS_FAIL)
-            return CallOutcome(toolResultMessage(call.name, failurePayload(reason)), null)
+            return CallOutcome(
+                toolResultMessage(call.name, failurePayload(reason)),
+                null,
+                record = ExecutedTool(call.name, call.argsJson, reason, STATUS_FAIL),
+            )
         }
         val args =
             parseArgs(call.argsJson)
                 ?: run {
                     val reason = "invalid args JSON: ${call.argsJson.take(120)}"
-                    executed += ExecutedTool(call.name, call.argsJson, reason, STATUS_FAIL)
-                    return CallOutcome(toolResultMessage(call.name, failurePayload(reason)), null)
+                    return CallOutcome(
+                        toolResultMessage(call.name, failurePayload(reason)),
+                        null,
+                        record = ExecutedTool(call.name, call.argsJson, reason, STATUS_FAIL),
+                    )
                 }
         if (executor.spec.readOnly) {
             val result =
                 runCatching { executor.execute(args, context) }
                     .getOrElse { e -> ToolResult.Failure("tool crashed: ${e.message ?: e.javaClass.simpleName}") }
-            when (result) {
+            return when (result) {
                 is ToolResult.Success -> {
-                    executed += ExecutedTool(call.name, call.argsJson, result.summary, STATUS_OK)
                     var route: String? = null
                     if (call.name == "navigate" && result.dataJson != null) {
                         route = runCatching { AssistantJson.parseToJsonElement(result.dataJson).jsonObject["route"] }.getOrNull()?.toString()?.trim('"')
                     }
-                    return CallOutcome(toolResultMessage(call.name, result.toJsonPayload()), route)
+                    CallOutcome(
+                        toolResultMessage(call.name, result.toJsonPayload()),
+                        route,
+                        record = ExecutedTool(call.name, call.argsJson, result.summary, STATUS_OK),
+                    )
                 }
-                is ToolResult.Failure -> {
-                    executed += ExecutedTool(call.name, call.argsJson, result.reason, STATUS_FAIL)
-                    return CallOutcome(toolResultMessage(call.name, failurePayload(result.reason)), null)
-                }
+                is ToolResult.Failure ->
+                    CallOutcome(
+                        toolResultMessage(call.name, failurePayload(result.reason)),
+                        null,
+                        record = ExecutedTool(call.name, call.argsJson, result.reason, STATUS_FAIL),
+                    )
             }
         }
         // Write tool → pending confirmation.
         val id = "pending-${pendingIds.incrementAndGet()}"
         val pending = PendingToolCall(id = id, name = call.name, argsJson = call.argsJson, preview = previewOf(executor, args))
-        pendings[id] = pending
-        executed += ExecutedTool(call.name, call.argsJson, "awaiting user confirmation", STATUS_PENDING)
         return CallOutcome(
             toolResultMessage(
                 call.name,
                 """{"status":"PENDING","message":"write tool — queued for user confirmation"}""",
             ),
             null,
+            record = ExecutedTool(call.name, call.argsJson, "awaiting user confirmation", STATUS_PENDING),
+            pending = pending,
         )
     }
 

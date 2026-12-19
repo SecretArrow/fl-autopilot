@@ -83,6 +83,28 @@ class AutonomousJobsTest {
         )
 
     @Test
+    fun `runAll executes the three jobs concurrently and merges their reports`() =
+        runTest {
+            // One auto-paused task → fixErrors proposes a resume pending.
+            configStore.updateState(TaskId.FAUCET_CLAIM) { TaskRuntime(TaskId.FAUCET_CLAIM).copy(autoPaused = true) }
+            // A misconfiguration → optimizeSettings proposes a settings diff.
+            settingsRepo.update { it.copy(maxSessionEscrowFlop = 5.0, dailySpendBudgetFlop = 1.0) }
+
+            val report = jobs.runAll(context())
+
+            // Health sweep section is present.
+            assertTrue(report.text.contains("AUTONOMOUS CHECK"))
+            assertTrue(report.text.contains("Diagnosis:"))
+            // Settings review section is present.
+            assertTrue(report.text.contains("SETTINGS REVIEW"))
+            // Error recovery section is present.
+            assertTrue(report.text.contains("ERROR RECOVERY PASS"))
+            // Pendings from BOTH the settings review and the error pass merged.
+            assertTrue(report.pendings.any { it.name == "app_settings_write" })
+            assertTrue(report.pendings.any { it.name == "task_run_now" })
+        }
+
+    @Test
     fun `checkEverything aggregates real counts from the fakes`() =
         runTest {
             // 2 real ERROR rows in the last 24 h.

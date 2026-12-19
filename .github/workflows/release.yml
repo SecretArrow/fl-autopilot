@@ -3,12 +3,19 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name for this release (e.g. 0.2.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -19,25 +26,35 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Unpack signing material
-        env:
-          FL_KEYSIGN_ZIP_PASSWORD: ${{ secrets.FL_KEYSIGN_ZIP_PASSWORD }}
+      - name: Resolve version name (tag v-prefix, or the manual input)
         run: |
-          mkdir -p signing/unpacked
-          unzip -P "$FL_KEYSIGN_ZIP_PASSWORD" signing/key-sign-apk.zip -d signing/unpacked
-          test -f signing/unpacked/fl-sign.jks
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "VERSION_NAME=${{ github.event.inputs.version }}" >> "$GITHUB_ENV"
+          else
+            echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          fi
 
-      - name: Resolve version name (strip the v prefix)
-        run: echo "VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      - name: Unpack signing keystore from GitHub Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is not configured — a release cannot be signed."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/signing"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/signing/fl-release.jks"
+          test -s "$RUNNER_TEMP/signing/fl-release.jks"
+          echo "FL_STORE_FILE=$RUNNER_TEMP/signing/fl-release.jks" >> "$GITHUB_ENV"
 
       - name: Build signed per-ABI release APKs
         env:
           FL_VERSION_NAME: ${{ env.VERSION_NAME }}
           FL_VERSION_CODE: ${{ github.run_number }}
-          FL_STORE_FILE: ${{ github.workspace }}/signing/unpacked/fl-sign.jks
-          FL_STORE_PASSWORD: ${{ secrets.FL_STORE_PASSWORD }}
-          FL_KEY_ALIAS: ${{ secrets.FL_KEY_ALIAS }}
-          FL_KEY_PASSWORD: ${{ secrets.FL_KEY_PASSWORD }}
+          FL_STORE_FILE: ${{ env.FL_STORE_FILE }}
+          FL_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          FL_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          FL_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --stacktrace
 
       - name: Verify signatures (apksigner, every artifact)
@@ -50,35 +67,24 @@ jobs:
             "$APKSIGNER" verify --print-certs "$apk" | head -5
           done
 
-      - name: Collect properly named artifacts
+      - name: Collect release artifacts (exact repository_version_abi.apk names)
         run: |
           mkdir -p dist
-          for apk in app/build/outputs/apk/release/*.apk; do
-            base=$(basename "$apk" .apk)             # e.g. app-arm64-v8a-release
-            case "$base" in
-              app-universal-release|app-release)
-                name="fl-toolkit-${VERSION_NAME}-universal.apk"
-                ;;
-              app-*-release)
-                abi=${base#app-}                     # arm64-v8a-release
-                abi=${abi%-release}                  # arm64-v8a
-                name="fl-toolkit-${VERSION_NAME}-${abi}.apk"
-                ;;
-              *)
-                name="fl-toolkit-${VERSION_NAME}-${base}.apk"
-                ;;
-            esac
-            cp "$apk" "dist/$name"
-          done
-          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          cp app/build/outputs/apk/release/*.apk dist/
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          echo "--- dist/ ---"
           ls -la dist/
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION_NAME }}
+          name: Flop AutoPilot v${{ env.VERSION_NAME }}
           files: dist/*
           generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Clean unpacked signing material
+      - name: Clean signing material (always)
         if: always()
-        run: rm -rf signing/unpacked
+        run: rm -rf "$RUNNER_TEMP/signing"

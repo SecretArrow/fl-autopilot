@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed (monochrome) icon for Android 13+. -->
+<!-- Monochrome layer for themed icons (Android 13+): ring + bolt silhouette. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M58,20 L34,58 L48,58 L44,88 L72,46 L57,46 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M54,34 a20,20 0 1,0 0.01,0 Z M54,38 a16,16 0 1,1 -0.01,0 Z M56.5,40.5 L45.5,57.5 L51.8,57.5 L49.7,68.5 L60.5,52.5 L54.2,52.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M40.6,50 L47.5,53.2 L46.2,56.2 L39.3,53 Z M67.4,50 L60.5,53.2 L61.8,56.2 L68.7,53 Z M52.6,66 L55.4,66 L56.4,74 L51.6,74 Z" />
 </vector>

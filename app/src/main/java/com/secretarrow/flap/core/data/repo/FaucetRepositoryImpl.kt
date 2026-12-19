@@ -747,7 +747,12 @@ class FaucetRepositoryImpl
             /** A /limits snapshot older than this is re-fetched before it gates a claim. */
             private const val STATUS_STALE_MS = 15L * 60 * 1_000
 
-            /** Bounded fallback (15–60 min band; 30 min chosen) for local refusals with no window of their own. */
-            private const val LOCAL_REFUSAL_FALLBACK_MS = 30L * 60 * 1_000
+            /**
+             * Bounded fallback for local refusals with no eligibility window of
+             * their own: 60 s, so the 10-second cadence world keeps retrying
+             * quickly instead of going quiet for half an hour (the server's
+             * own per-IP cooldown stays the effective rate limiter).
+             */
+            private const val LOCAL_REFUSAL_FALLBACK_MS = 60L * 1_000
         }
     }

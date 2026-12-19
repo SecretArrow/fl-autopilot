@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.secretarrow.flap.BuildConfig
 import com.secretarrow.flap.core.chain.FlConstants
+import com.secretarrow.flap.core.chain.RpcNodeRegistry
 import com.secretarrow.flap.core.chain.SubstrateRpc
 import com.secretarrow.flap.core.crypto.Sr25519Signing
 import com.secretarrow.flap.core.crypto.WalletKeys
@@ -36,6 +37,7 @@ class KotlinFlCore
     @Inject
     constructor(
         private val dataStore: DataStore<Preferences>,
+        private val rpcNodes: RpcNodeRegistry,
     ) : FlCoreBridge {
     private val http = FlHttp()
     private val faucet = com.secretarrow.flap.core.chain.FaucetClientV2(http)
@@ -48,19 +50,29 @@ class KotlinFlCore
     private var advertisedClaimPath: String? = null
 
     /**
-     * The RPC endpoint for one call: the user-configured custom URL when set
-     * (Settings → Network), else the verified default endpoint.
+     * The ordered multi-node RPC candidate list: the user's custom endpoints
+     * (when configured) come first, then the auto-selected/verified default
+     * endpoints. The [SubstrateRpc] built below fails over transparently.
      */
-    private suspend fun rpcUrl(): String {
+    private suspend fun rpcUrls(): List<String> {
         val custom =
-            runCatching { dataStore.data.first()[RpcKeys.CUSTOM_RPC_URL] }
-                .getOrNull()
-                ?.trim()
-                .orEmpty()
-        return custom.ifBlank { FlConstants.FLOP_RPC }
+            RpcNodeRegistry.parseEndpoints(
+                runCatching { dataStore.data.first()[RpcKeys.CUSTOM_RPC_URL] }.getOrNull(),
+            )
+        rpcNodes.setCustomUrls(custom.joinToString("\n"))
+        return rpcNodes.orderedForFailover()
     }
 
-    private suspend fun rpc(): SubstrateRpc = SubstrateRpc(http, rpcUrl())
+    private suspend fun rpc(): SubstrateRpc {
+        val urls = rpcUrls()
+        return SubstrateRpc(
+            http = http,
+            rpcUrl = urls.firstOrNull() ?: FlConstants.FLOP_RPC,
+            failoverUrls = urls.drop(1),
+            onEndpointFailure = rpcNodes::reportFailure,
+            onEndpointRecovered = { url, latency -> rpcNodes.reportSuccess(url, latency) },
+        )
+    }
 
     override suspend fun version(): CoreVersion =
         withContext(Dispatchers.IO) {

@@ -1,4 +1,4 @@
-# FL GO — FLOP AutoPilot
+# Flop AutoPilot
 
 Aplikasi Android native (Kotlin + Jetpack Compose) untuk otomatisasi jaringan
 FLOP: **satu wallet permanen**, klaim faucet terjadwal, sesi inferensi
@@ -6,7 +6,7 @@ ber-escrow, strategi farm 4-turn opsional, pemulihan transaksi, dan asisten
 AI OpenRouter dengan 17 tool nyata — semuanya dengan spending guard dan
 hasil yang dilaporkan secara jujur.
 
-- **Paket:** `com.secretarrow.flap` · **Versi:** 0.1.0 · **Lisensi:** MIT
+- **Paket:** `com.secretarrow.flap` · **Versi:** 0.2.0 · **Lisensi:** MIT
 - 150 file Kotlin utama (±29.000 baris) · 41 file test (±8.500 baris) · **367 unit test hijau**
 
 ## Fitur

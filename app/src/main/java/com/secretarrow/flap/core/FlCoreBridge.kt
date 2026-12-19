@@ -1,6 +1,7 @@
 package com.secretarrow.flap.core
 
 import com.secretarrow.flap.core.chain.FaucetClientV2
+import com.secretarrow.flap.core.chain.FlConstants
 import com.secretarrow.flap.core.chain.FlopMeshClient
 import com.secretarrow.flap.core.chain.SubstrateRpc
 import com.secretarrow.flap.core.data.model.AccountBalance
@@ -74,12 +75,23 @@ class FlCoreException(
  * Direct client surface for the automation engines (no bridge indirection
  * for the new chain/flopmesh features). Bound in DI as a singleton; every
  * method runs blocking IO and must be called from Dispatchers.IO.
+ *
+ * [rpcUrlsProvider] returns the ordered multi-node candidate list (best
+ * endpoint first) from the [com.secretarrow.flap.core.chain.RpcNodeRegistry]
+ * — the SubstrateRpc client transparently fails over across it.
  */
 class ChainClients(
     val http: FlHttp,
-    val rpcUrlProvider: () -> String,
+    val rpcUrlsProvider: () -> List<String>,
 ) {
-    val substrate: SubstrateRpc by lazy { SubstrateRpc(http, rpcUrlProvider()) }
+    val substrate: SubstrateRpc by lazy {
+        val urls = rpcUrlsProvider()
+        SubstrateRpc(
+            http = http,
+            rpcUrl = urls.firstOrNull() ?: FlConstants.FLOP_RPC,
+            failoverUrls = urls.drop(1),
+        )
+    }
     val faucet: com.secretarrow.flap.core.chain.FaucetClientV2 by lazy { FaucetClientV2(http) }
     val flopmesh: FlopMeshClient by lazy { FlopMeshClient(http) }
 }

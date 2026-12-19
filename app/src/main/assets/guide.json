@@ -4,7 +4,7 @@
     {
       "id": "what-is-flop",
       "title": "What is FLOP?",
-      "intro": "FLOP is a Substrate Layer-1 blockchain purpose-built for AI-agent inference: agents pay GPU miners in FLOP to run model sessions, and the chain verifies that the compute was really delivered. The public testnet has been live since 24 November 2026. FL GO, the app you are reading this in, is an independent community companion and not an official FLOP Labs product.",
+      "intro": "FLOP is a Substrate Layer-1 blockchain purpose-built for AI-agent inference: agents pay GPU miners in FLOP to run model sessions, and the chain verifies that the compute was really delivered. The public testnet has been live since 24 November 2026. Flop AutoPilot, the app you are reading this in, is an independent community companion and not an official FLOP Labs product.",
       "steps": [
         {
           "title": "A Layer-1 built for AI inference",
@@ -64,11 +64,11 @@
     {
       "id": "testnet-setup",
       "title": "Testnet setup: wallet, network and faucet",
-      "intro": "Set up a Substrate wallet, connect it to the FLOP Testnet and fund it from the official faucet — all inside FL GO. The faucet uses signed claims with strict per-wallet and per-IP limits, and refills only unlock after genuine inference spending.",
+      "intro": "Set up a Substrate wallet, connect it to the FLOP Testnet and fund it from the official faucet — all inside Flop AutoPilot. The faucet uses signed claims with strict per-wallet and per-IP limits, and refills only unlock after genuine inference spending.",
       "steps": [
         {
           "title": "Create a testnet wallet",
-          "body": "Open the Wallet tab, tap Create wallet, choose a 12 or 24 word phrase and name the account. FLOP wallets are sr25519 keys with an SS58 address in format 42, the same format polkadot.js and the official FLOP SDKs use. The vault in FL GO holds up to 1000 wallets, each with its own seed phrase, and you switch between them manually — the active wallet is the one that claims from the faucet. If you already own a Substrate wallet, tap Import wallet and enter its recovery phrase.",
+          "body": "Open the Wallet tab, tap Create wallet, choose a 12 or 24 word phrase and name the account. FLOP wallets are sr25519 keys with an SS58 address in format 42, the same format polkadot.js and the official FLOP SDKs use. The vault in Flop AutoPilot holds up to 1000 wallets, each with its own seed phrase, and you switch between them manually — the active wallet is the one that claims from the faucet. If you already own a Substrate wallet, tap Import wallet and enter its recovery phrase.",
           "links": []
         },
         {
@@ -97,7 +97,7 @@
         },
         {
           "title": "Respect the per-IP limits",
-          "body": "The faucet allows 3 grants per IP address per day and 20 grants per IP range per day, and answers over-use with HTTP 429 (daily_cap, agent_daily_cap) including a Retry-After hint. When the faucet is empty it returns 503 low_balance, and when the queue is full it returns 503 faucet_busy. FL GO schedules the retry for you and reconciles claims with unclear outcomes by repeating the same signed request — it never hammers the endpoint.",
+          "body": "The faucet allows 3 grants per IP address per day and 20 grants per IP range per day, and answers over-use with HTTP 429 (daily_cap, agent_daily_cap) including a Retry-After hint. When the faucet is empty it returns 503 low_balance, and when the queue is full it returns 503 faucet_busy. Flop AutoPilot schedules the retry for you and reconciles claims with unclear outcomes by repeating the same signed request — it never hammers the endpoint.",
           "links": []
         },
         {
@@ -198,7 +198,7 @@
         },
         {
           "title": "Vouchers, not balances, are the record",
-          "body": "Vouchers are the canonical record of eligible testnet activity, tracked per role (miner, agent, validator). Testnet balances are not the record. One honest nuance from the official airdrop page: the earn-to-unlock and spend-to-unlock rules are ratified but not yet built — the runtime still vests every grant on a 90-day linear curve today, and the genesis distribution ceremony is not wired yet. The allocation list, its hash and the dispute window will be published before genesis. FL GO shows your honest local progress — claims, settled spend, task completion — but the chain's per-role vouchers are what convert at genesis.",
+          "body": "Vouchers are the canonical record of eligible testnet activity, tracked per role (miner, agent, validator). Testnet balances are not the record. One honest nuance from the official airdrop page: the earn-to-unlock and spend-to-unlock rules are ratified but not yet built — the runtime still vests every grant on a 90-day linear curve today, and the genesis distribution ceremony is not wired yet. The allocation list, its hash and the dispute window will be published before genesis. Flop AutoPilot shows your honest local progress — claims, settled spend, task completion — but the chain's per-role vouchers are what convert at genesis.",
           "links": []
         },
         {
@@ -268,7 +268,7 @@
         },
         {
           "title": "Keep roles on separate keys",
-          "body": "Each role earns its own voucher, so if you participate as more than one role, keeping the roles on separate keys is advisable. FL GO's vault makes that clean: one wallet per role, each with its own seed phrase, switched manually when you act.",
+          "body": "Each role earns its own voucher, so if you participate as more than one role, keeping the roles on separate keys is advisable. Flop AutoPilot's vault makes that clean: one wallet per role, each with its own seed phrase, switched manually when you act.",
           "links": []
         }
       ],
@@ -286,7 +286,7 @@
       "steps": [
         {
           "title": "Never share your seed phrase",
-          "body": "Whoever holds a wallet's seed phrase controls everything at that address, in any app. The FLOP team will never ask for it, FL GO and FL Assistant will never ask for it, and no official process ever needs it. In FL GO the phrase is stored encrypted through the Android Keystore and is only visible while you hold the reveal control in the account detail.",
+          "body": "Whoever holds a wallet's seed phrase controls everything at that address, in any app. The FLOP team will never ask for it, Flop AutoPilot and FL Assistant will never ask for it, and no official process ever needs it. In Flop AutoPilot the phrase is stored encrypted through the Android Keystore and is only visible while you hold the reveal control in the account detail.",
           "links": []
         },
         {
@@ -306,7 +306,7 @@
         },
         {
           "title": "Vouchers are your record",
-          "body": "Airdrop-relevant activity is recorded in per-role vouchers, not balances. That is why FL GO tracks claims and settled spend rather than cheering raw balances, and why staying honest matters more than looking busy.",
+          "body": "Airdrop-relevant activity is recorded in per-role vouchers, not balances. That is why Flop AutoPilot tracks claims and settled spend rather than cheering raw balances, and why staying honest matters more than looking busy.",
           "links": []
         },
         {
@@ -362,7 +362,7 @@
         },
         {
           "title": "Follow the announcements",
-          "body": "X @flop_labs is the primary channel and the place where airdrop eligibility is announced; the same handle exists on YouTube and TikTok, and github.com/flop-labs carries the releases. There is NO official FLOP Discord, Telegram, Reddit or Medium — an invitation to any FLOP server never comes from FLOP. The airdrop-relevant events — the activation block of the runtime upgrade, the allocation list and its hash — will be published on official channels first, so FL GO's announcement feed watches the official docs index and the GitHub releases for changes and surfaces them in the Airdrop tab.",
+          "body": "X @flop_labs is the primary channel and the place where airdrop eligibility is announced; the same handle exists on YouTube and TikTok, and github.com/flop-labs carries the releases. There is NO official FLOP Discord, Telegram, Reddit or Medium — an invitation to any FLOP server never comes from FLOP. The airdrop-relevant events — the activation block of the runtime upgrade, the allocation list and its hash — will be published on official channels first, so Flop AutoPilot's announcement feed watches the official docs index and the GitHub releases for changes and surfaces them in the Airdrop tab.",
           "links": [
             {
               "label": "X @flop_labs",
@@ -376,7 +376,7 @@
         },
         {
           "title": "SDKs, for builders",
-          "body": "The official packages as of 9 December 2026: @flop-labs/sdk 0.17.0 and @flop-labs/cli 0.12.0 on npm (both published 9 December; pi 0.3.9 shipped the same day), plus the Python flop-sdk 0.7.1 on PyPI. FL GO's signed faucet claims mirror the @flop-labs/sdk 0.17.0 agent-claim contract exactly, including the asynchronous claim protocol the 0.16.1+ faucet introduced.",
+          "body": "The official packages as of 9 December 2026: @flop-labs/sdk 0.17.0 and @flop-labs/cli 0.12.0 on npm (both published 9 December; pi 0.3.9 shipped the same day), plus the Python flop-sdk 0.7.1 on PyPI. Flop AutoPilot's signed faucet claims mirror the @flop-labs/sdk 0.17.0 agent-claim contract exactly, including the asynchronous claim protocol the 0.16.1+ faucet introduced.",
           "links": [
             {
               "label": "SDK and package references (official docs)",
@@ -386,7 +386,7 @@
         },
         {
           "title": "This app is community-built",
-          "body": "FL GO is an independent community companion, not an official FLOP Labs product. It promises no rewards, it cannot make activity count before the activation block, and everything it tells you is sourced from official FLOP materials — with community estimates labeled as estimates.",
+          "body": "Flop AutoPilot is an independent community companion, not an official FLOP Labs product. It promises no rewards, it cannot make activity count before the activation block, and everything it tells you is sourced from official FLOP materials — with community estimates labeled as estimates.",
           "links": []
         }
       ],

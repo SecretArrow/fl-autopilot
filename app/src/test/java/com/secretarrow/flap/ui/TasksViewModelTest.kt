@@ -75,9 +75,9 @@ class TasksViewModelTest {
     fun `setIntervalSeconds clamps to the task floor`() = runTest(mainDispatcherRule.dispatcher) {
         val (vm, store) = newVm()
         advanceUntilIdle()
-        vm.setIntervalSeconds(TaskId.FAUCET_CLAIM, 10L) // floor is 3600
+        vm.setIntervalSeconds(TaskId.FAUCET_CLAIM, 5L) // floor is 10s on every task
         advanceUntilIdle()
-        assertEquals(3600L, store.overrides.value[TaskId.FAUCET_CLAIM]?.intervalSeconds)
+        assertEquals(10L, store.overrides.value[TaskId.FAUCET_CLAIM]?.intervalSeconds)
     }
 
     @Test

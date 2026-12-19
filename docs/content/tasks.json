@@ -101,7 +101,7 @@
       "id": "signed-faucet-claim",
       "category": "Daily",
       "title": "Complete a signed faucet claim in the app",
-      "description": "FL GO signs the official agent-claim message (flop-faucet-agent/v1|genesis|address|nonce) with your wallet's sr25519 key and posts it to the faucet — after verifying the faucet really serves the FLOP testnet.",
+      "description": "Flop AutoPilot signs the official agent-claim message (flop-faucet-agent/v1|genesis|address|nonce) with your wallet's sr25519 key and posts it to the faucet — after verifying the faucet really serves the FLOP testnet.",
       "detail": "When the answer is a rate limit the app waits out Retry-After; when the outcome is unclear it reconciles with the same signed request instead of firing a new one.",
       "links": [
         {
@@ -249,7 +249,7 @@
       "category": "Safety",
       "title": "Watch out for FLOP points, token sales and fake channels",
       "description": "No FLOP token is for sale, no points or referral program is live, and no official process asks for your seed phrase — anything else is a scam.",
-      "detail": "FL GO is an independent community helper app, not an official FLOP Labs product. Before trusting a channel, check it against the canonical list at flop.finance/official.",
+      "detail": "Flop AutoPilot is an independent community helper app, not an official FLOP Labs product. Before trusting a channel, check it against the canonical list at flop.finance/official.",
       "links": [
         {
           "label": "Official links (flop.finance/official)",
@@ -280,7 +280,7 @@
       "id": "verify-network-security",
       "category": "Safety",
       "title": "Verify the app's network security",
-      "description": "FL GO disables cleartext traffic, talks only to documented domains, and checks the faucet's chain identity before signing any claim.",
+      "description": "Flop AutoPilot disables cleartext traffic, talks only to documented domains, and checks the faucet's chain identity before signing any claim.",
       "detail": "The network security configuration covers the testnet RPC, the faucet, the indexers and your chosen AI provider endpoint — nothing else is contacted.",
       "links": [],
       "difficulty": "Medium"
@@ -290,7 +290,7 @@
       "category": "Safety",
       "title": "Review per-IP faucet limits before claiming across many wallets",
       "description": "The faucet allows 3 grants per IP per day and 20 per IP range per day; claiming across many wallets from one connection hits these shared caps quickly.",
-      "detail": "FL GO enforces the caps and spaces out attempts — respect them rather than trying to dodge them. They exist to keep the faucet fair for everyone, and honest per-role activity is what vouchers will measure anyway.",
+      "detail": "Flop AutoPilot enforces the caps and spaces out attempts — respect them rather than trying to dodge them. They exist to keep the faucet fair for everyone, and honest per-role activity is what vouchers will measure anyway.",
       "links": [],
       "difficulty": "Medium"
     }

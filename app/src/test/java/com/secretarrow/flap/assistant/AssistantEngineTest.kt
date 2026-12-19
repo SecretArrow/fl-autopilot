@@ -157,6 +157,38 @@ class AssistantEngineTest {
         }
 
     @Test
+    fun `a batch of read-only calls executes as multi-tasking and feeds back in call order`() =
+        runTest {
+            provider.enqueue(
+                callsTurn("diagnosis" to "{}", "diagnosis" to "{}", "diagnosis" to "{}"),
+                textTurn("All three parallel checks completed."),
+            )
+            val turn = engine.chat(emptyList(), "run all checks", context)
+            // Every call of the batch executed exactly once (concurrently).
+            assertEquals(3, readOnlyRuns)
+            assertEquals(3, turn.reply.toolCalls.size)
+            assertTrue(turn.reply.toolCalls.all { it.status == AssistantEngine.STATUS_OK })
+            // Feedback messages keep CALL ORDER (deterministic for the model).
+            val secondCall = provider.calls[1].first
+            val toolResults = secondCall.filter { it.content.contains("TOOL RESULT for diagnosis") }
+            assertEquals(3, toolResults.size)
+        }
+
+    @Test
+    fun `a mixed batch runs read-only tools and collects write tools as pendings`() =
+        runTest {
+            provider.enqueue(
+                callsTurn("diagnosis" to "{}", "master_switch" to """{"enabled":"false"}"""),
+                textTurn("Checked and queued your change."),
+            )
+            val turn = engine.chat(emptyList(), "check and pause", context)
+            assertEquals(1, readOnlyRuns)
+            assertEquals(0, writeRuns) // write tool NOT executed without confirmation
+            assertEquals(1, turn.pendingConfirmations.size)
+            assertEquals("master_switch", turn.pendingConfirmations[0].name)
+        }
+
+    @Test
     fun `write tool call becomes a pending confirmation and is NOT executed`() =
         runTest {
             provider.enqueue(

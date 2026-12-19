@@ -275,8 +275,13 @@ data class AppSettings(
     val lowBalanceThresholdFlop: Double = 1.0,
     /** Target balance the refill automation tries to reach (≤ max reserve). */
     val refillTargetFlop: Double = 8.0,
-    /** Hard cap on automatic refills per day (claims still respect faucet cooldowns). */
-    val maxDailyRefills: Int = 2,
+    /**
+     * Hard cap on automatic refills per day (claims still respect faucet
+     * cooldowns). Default 48 = one multi-refill every ~30 min on average, or
+     * a burst every 10 s when the wallet keeps draining; the faucet's own
+     * per-IP cooldown and pool limits stay the effective rate limiter.
+     */
+    val maxDailyRefills: Int = 48,
     /** Preferred miner address override (SS58); null = automatic selection. */
     val preferredMinerAddress: String? = null,
     /** Maximum escrow per inference session (FLOP). */

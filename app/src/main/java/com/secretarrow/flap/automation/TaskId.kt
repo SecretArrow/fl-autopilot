@@ -39,7 +39,8 @@ enum class IntervalUnit {
  *    call sites; the user can change every one of them in the Settings Center);
  *  - `floorSeconds`: the minimum effective interval Android/protocol allows
  *    (shown to the user as "effective interval" when their configured value
- *    is lower);
+ *    is lower). Every task can run as fast as every 10 seconds — the 10 s
+ *    floor matches the faucet's own per-IP cooldown;
  *  - `spending`: whether the task can move funds (subject to SpendingGuard).
  */
 enum class TaskId(
@@ -50,31 +51,31 @@ enum class TaskId(
     val title: String,
 ) {
     /** Refresh the cached /limits snapshot (pools, cooldown, queue). */
-    FAUCET_CHECK(TaskCategory.FAUCET, 30 * 60L, 60L, false, "Faucet availability check"),
+    FAUCET_CHECK(TaskCategory.FAUCET, 10L, 10L, false, "Faucet availability check"),
 
-    /** Submit one signed agent claim (only when locally eligible). */
-    FAUCET_CLAIM(TaskCategory.FAUCET, 24 * 3600L, 3600L, false, "Faucet claim attempt"),
+    /** Submit one signed agent claim (only when locally eligible; sub-minute cadence). */
+    FAUCET_CLAIM(TaskCategory.FAUCET, 30L, 10L, false, "Faucet claim attempt"),
 
     /** Follow a pending async claim receipt on the status lane. */
-    FAUCET_STATUS_VERIFY(TaskCategory.FAUCET, 15 * 60L, 60L, false, "Claim status verification"),
+    FAUCET_STATUS_VERIFY(TaskCategory.FAUCET, 10L, 10L, false, "Claim status verification"),
 
     /** Poll the wallet balance on-chain (free/reserved/nonce). */
-    BALANCE_CHECK(TaskCategory.BALANCE, 15 * 60L, 60L, false, "Balance check"),
+    BALANCE_CHECK(TaskCategory.BALANCE, 10L, 10L, false, "Balance check"),
 
-    /** Evaluate refill thresholds; triggers a claim when eligible and needed. */
-    REFILL_CHECK(TaskCategory.REFILL, 30 * 60L, 300L, false, "Automatic refill check"),
+    /** Evaluate refill thresholds; triggers a claim when eligible and needed (multi-refill cadence). */
+    REFILL_CHECK(TaskCategory.REFILL, 10L, 10L, false, "Automatic refill check"),
 
     /** Discover miners via flopmesh /api/miners + /live. */
-    MINER_DISCOVERY(TaskCategory.MINER, 30 * 60L, 60L, false, "Miner discovery"),
+    MINER_DISCOVERY(TaskCategory.MINER, 30 * 60L, 10L, false, "Miner discovery"),
 
     /** Re-evaluate the selected miner (pricing/availability/reliability). */
-    MINER_SELECTION(TaskCategory.MINER, 30 * 60L, 60L, false, "Miner selection"),
+    MINER_SELECTION(TaskCategory.MINER, 30 * 60L, 10L, false, "Miner selection"),
 
     /** Availability heartbeat for the currently selected miner. */
-    MINER_MONITOR(TaskCategory.MINER, 10 * 60L, 60L, false, "Miner availability monitor"),
+    MINER_MONITOR(TaskCategory.MINER, 10 * 60L, 10L, false, "Miner availability monitor"),
 
     /** Buy one inference session (escrow spend — SpendingGuard gated). */
-    INFERENCE_RUN(TaskCategory.COMPUTE, 6 * 3600L, 300L, true, "Inference session"),
+    INFERENCE_RUN(TaskCategory.COMPUTE, 6 * 3600L, 10L, true, "Inference session"),
 
     /**
      * One playbook `offer-4turn-parallel` session: mailbox offer gates →
@@ -82,31 +83,31 @@ enum class TaskId(
      * cooperative close → flopscan verify. Aggressive, opt-in (OFF by default);
      * escrow 0.5 FLOP + fee ≈ 3.1 FLOP per session.
      */
-    FARM_SESSION(TaskCategory.COMPUTE, 1800L, 900L, true, "Farm 4-turn strategy session"),
+    FARM_SESSION(TaskCategory.COMPUTE, 1800L, 10L, true, "Farm 4-turn strategy session"),
 
     /** Monitor active sessions until settled/voucher-visible. */
-    SESSION_MONITOR(TaskCategory.COMPUTE, 10 * 60L, 60L, false, "Session monitor"),
+    SESSION_MONITOR(TaskCategory.COMPUTE, 10L, 10L, false, "Session monitor"),
 
     /** Verify settlement of paid sessions (voucher delta on-chain). */
-    SETTLEMENT_CHECK(TaskCategory.PAYMENT, 15 * 60L, 60L, false, "Settlement verification"),
+    SETTLEMENT_CHECK(TaskCategory.PAYMENT, 60L, 10L, false, "Settlement verification"),
 
     /** Reconcile failed/unknown claims and stuck sessions. */
-    TX_RECOVERY(TaskCategory.RECOVERY, 15 * 60L, 60L, false, "Transaction recovery"),
+    TX_RECOVERY(TaskCategory.RECOVERY, 10L, 10L, false, "Transaction recovery"),
 
     /** Sync voucher ledger from flopmesh /api/vouchers. */
-    VOUCHER_SYNC(TaskCategory.VOUCHER, 3600L, 60L, false, "Voucher synchronization"),
+    VOUCHER_SYNC(TaskCategory.VOUCHER, 30 * 60L, 10L, false, "Voucher synchronization"),
 
     /** Reward-rule / campaign doc watch (asks the docs endpoint). */
-    VOUCHER_RULES_WATCH(TaskCategory.VOUCHER, 24 * 3600L, 3600L, false, "Reward rules watch"),
+    VOUCHER_RULES_WATCH(TaskCategory.VOUCHER, 24 * 3600L, 10L, false, "Reward rules watch"),
 
-    /** RPC + faucet + flopmesh reachability/latency probe. */
-    NETWORK_CHECK(TaskCategory.NETWORK, 5 * 60L, 60L, false, "Network health check"),
+    /** RPC + faucet + flopmesh reachability/latency probe (re-selects the best RPC node). */
+    NETWORK_CHECK(TaskCategory.NETWORK, 60L, 10L, false, "Network health check"),
 
     /** Reminder cadence for wallet backup freshness. */
-    BACKUP_CHECK(TaskCategory.BACKUP, 7 * 24 * 3600L, 3600L, false, "Backup freshness check"),
+    BACKUP_CHECK(TaskCategory.BACKUP, 7 * 24 * 3600L, 10L, false, "Backup freshness check"),
 
     /** Watch @flop-labs/sdk release notes for protocol changes. */
-    SDK_WATCH(TaskCategory.SDK_WATCH, 7 * 24 * 3600L, 3600L, false, "SDK & CLI updates watch"),
+    SDK_WATCH(TaskCategory.SDK_WATCH, 7 * 24 * 3600L, 10L, false, "SDK & CLI updates watch"),
 }
 
 /** Recommended defaults for a fresh install (Settings → "Reset to recommended"). */
@@ -122,7 +123,7 @@ object AutomationDefaults {
             enabled = this in DEFAULT_ENABLED,
             intervalSeconds = defaultIntervalSeconds,
             maxRetries = if (spending) 2 else 3,
-            retryDelaySeconds = 60L,
+            retryDelaySeconds = 10L,
             exponentialBackoff = true,
             maxDailyOperations = if (spending) 4 else 96,
             maxDailySpendFlop = if (spending) 2.0 else 0.0,
@@ -176,7 +177,7 @@ data class TaskConfig(
     /** Fixed start time (epoch ms) used when [startMode] is [StartMode.AT_TIME]. */
     val startAtEpochMs: Long? = null,
     val maxRetries: Int = 3,
-    val retryDelaySeconds: Long = 60L,
+    val retryDelaySeconds: Long = 10L,
     val exponentialBackoff: Boolean = true,
     val maxDailyOperations: Int = 96,
     /** Per-task daily spend cap (FLOP); 0 = unlimited for non-spending tasks. */

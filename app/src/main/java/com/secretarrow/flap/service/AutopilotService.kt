@@ -250,7 +250,7 @@ class AutopilotService : Service() {
     companion object {
         private const val TAG = "AutopilotService"
         private const val NotifIdsId = com.secretarrow.flap.core.notifications.NotifIds.ID_SERVICE
-        private const val TICK_MS = 15_000L
+        private const val TICK_MS = 5_000L
         private const val WAKELOCK_TAG = "flap:scheduler"
         private const val WAKELOCK_TIMEOUT_MS = 12 * 60 * 1000L
         private const val WAKELOCK_RENEW_MS = 10 * 60 * 1000L

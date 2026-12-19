@@ -14,6 +14,17 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
 /**
+ * A node-level transport/HTTP failure the RPC failover layer reacts to: the
+ * endpoint did NOT answer a usable JSON-RPC frame, so the next candidate node
+ * is tried. JSON-RPC protocol errors (a method-level `error` object) and
+ * caller-side validation problems (bad address, bad hex) are NOT transport
+ * failures — the node answered, another node would answer the same.
+ */
+internal class RpcEndpointException(
+    message: String,
+) : java.io.IOException(message)
+
+/**
  * Substrate JSON-RPC client for the FLOP testnet (port of core/src/rpc.rs).
  *
  * System.Account storage (validated against three live accounts, 2026-12-07):
@@ -22,11 +33,25 @@ import kotlinx.serialization.json.putJsonArray
  * - value = 80 bytes fixed-width little-endian, NO compact encoding:
  *   `nonce u32 @0 | consumers u32 @4 | providers u32 @8 | sufficients u32 @12 |
  *    free u128 @16 | reserved u128 @32 | miscFrozen u128 @48 | feeFrozen u128 @64`
+ *
+ * MULTI-NODE FAILOVER: the client is constructed with an ordered candidate
+ * list — [rpcUrl] first, then [failoverUrls]. A transport failure (connect /
+ * read timeout, DNS, TLS, non-2xx HTTP, unparseable JSON) on one endpoint
+ * transparently retries the SAME JSON-RPC call on the next candidate and
+ * pins the winner for subsequent calls, so a single offline node never
+ * degrades the app. [onEndpointFailure] / [onEndpointRecovered] report the
+ * transitions to the [RpcNodeRegistry] for auto-selection.
  */
 class SubstrateRpc(
     private val http: FlHttp,
     private val rpcUrl: String = FlConstants.FLOP_RPC,
+    private val failoverUrls: List<String> = emptyList(),
+    private val onEndpointFailure: ((url: String, error: String) -> Unit)? = null,
+    private val onEndpointRecovered: ((url: String, latencyMs: Long) -> Unit)? = null,
 ) {
+    /** The endpoint that answered the last successful call (starts as [rpcUrl]). */
+    @Volatile
+    private var activeUrl: String = rpcUrl
     /** On-chain balance of one address (decimal strings to avoid float loss). */
     data class AccountInfo(
         val address: String,
@@ -212,8 +237,38 @@ class SubstrateRpc(
         }
     }
 
-    /** POSTs one JSON-RPC method (the HTTP layer retries once on transport errors). */
+    /**
+     * POSTs one JSON-RPC method against the active endpoint (the HTTP layer
+     * retries once on transport errors), transparently failing over to the
+     * next candidate node when the endpoint itself is unreachable/unhealthy.
+     */
     private fun rpcCall(
+        method: String,
+        params: List<kotlinx.serialization.json.JsonElement>,
+    ): kotlinx.serialization.json.JsonElement {
+        val candidates = (listOf(activeUrl) + failoverUrls).distinct()
+        var lastError: RpcEndpointException? = null
+        for (url in candidates) {
+            try {
+                val started = System.nanoTime()
+                val result = rpcCallOn(url, method, params)
+                onEndpointRecovered?.invoke(url, (System.nanoTime() - started) / 1_000_000L)
+                activeUrl = url
+                return result
+            } catch (e: java.io.IOException) {
+                // RpcEndpointException (HTTP/JSON level) AND raw transport
+                // failures (DNS/TLS/timeout after FlHttp's own retry) fail
+                // over to the next candidate node.
+                lastError = RpcEndpointException(e.message ?: "rpc endpoint transport failure")
+                onEndpointFailure?.invoke(url, e.message ?: "rpc endpoint failed")
+            }
+        }
+        throw lastError ?: RpcEndpointException("no RPC endpoint answered $method")
+    }
+
+    /** One JSON-RPC POST against a specific endpoint; transport/HTTP failures are typed. */
+    private fun rpcCallOn(
+        url: String,
         method: String,
         params: List<kotlinx.serialization.json.JsonElement>,
     ): kotlinx.serialization.json.JsonElement {
@@ -224,15 +279,17 @@ class SubstrateRpc(
                 put("method", method)
                 putJsonArray("params") { params.forEach { add(it) } }
             }
-        val response = http.postJson(rpcUrl, Json.encodeToString(JsonObject.serializer(), body))
-        require(response.isSuccessful) { "RPC $method returned HTTP ${response.code}" }
+        val response = http.postJson(url, Json.encodeToString(JsonObject.serializer(), body))
+        if (!response.isSuccessful) {
+            throw RpcEndpointException("RPC $method on $url returned HTTP ${response.code}")
+        }
         val json =
             try {
                 Json.parseToJsonElement(response.body)
             } catch (e: Exception) {
-                error("RPC $method returned invalid JSON: ${e.message}")
+                throw RpcEndpointException("RPC $method on $url returned invalid JSON: ${e.message}")
             } as? JsonObject
-                ?: error("RPC $method returned invalid JSON")
+                ?: throw RpcEndpointException("RPC $method on $url returned invalid JSON")
         val error = json["error"]
         if (error != null && error !is kotlinx.serialization.json.JsonNull) {
             error("RPC $method failed: $error")

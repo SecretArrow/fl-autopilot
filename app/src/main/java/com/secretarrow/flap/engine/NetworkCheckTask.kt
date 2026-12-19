@@ -14,10 +14,13 @@ import com.secretarrow.flap.automation.model.EndpointHealth
 import com.secretarrow.flap.automation.model.NetworkHealth
 import com.secretarrow.flap.core.ChainClients
 import com.secretarrow.flap.core.chain.FlConstants
+import com.secretarrow.flap.core.chain.RpcNodeRegistry
+import com.secretarrow.flap.core.chain.SubstrateRpc
 import com.secretarrow.flap.core.data.db.AutomationLogDao
 import com.secretarrow.flap.core.data.db.AutomationLogEntity
 import com.secretarrow.flap.core.data.db.NetworkHealthDao
 import com.secretarrow.flap.core.data.db.NetworkHealthEntity
+import com.secretarrow.flap.core.data.repo.SettingsRepository
 import com.secretarrow.flap.di.IoDispatcher
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -31,14 +34,17 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 
 /**
- * Probes the three endpoints the app depends on — the FLOP RPC node, the
- * faucet and the flopmesh indexer — and persists a [NetworkHealth] snapshot.
+ * Probes the endpoints the app depends on — the FLOP RPC nodes (ALL
+ * candidates of the [RpcNodeRegistry], probed in parallel with auto-selection
+ * of the fastest healthy node), the faucet and the flopmesh indexer — and
+ * persists a [NetworkHealth] snapshot.
  *
  * DUPLICATE-PAYMENT PREVENTION (indirect but essential): the genesis hash is
  * verified against [FlConstants.D10_GENESIS_HASH] on every probe. A mismatch
@@ -46,6 +52,10 @@ import kotlinx.serialization.encodeToString
  * [NetworkMonitor.deferReason] non-null and keeps every engine that consults
  * the monitor from signing ANYTHING against the wrong network — the class of
  * failure where a payment "reappears" and gets re-submitted.
+ *
+ * MULTI-NODE AUTO-SELECT: the faucet probe also feeds the faucet-advertised
+ * RPC endpoint into the registry, and the RPC probe refreshes the health of
+ * every candidate so the next client build starts from the best node.
  *
  * Engines consult [NetworkMonitor] themselves at the top of `execute()`
  * (returning `Skipped("network offline")`); the SchedulerEngine does NOT gate
@@ -56,6 +66,8 @@ class NetworkCheckTask
     @Inject
     constructor(
         private val clients: ChainClients,
+        private val rpcNodes: RpcNodeRegistry,
+        private val settingsRepository: SettingsRepository,
         private val networkHealthDao: NetworkHealthDao,
         private val logDao: AutomationLogDao,
         private val monitor: NetworkMonitor,
@@ -91,9 +103,11 @@ class NetworkCheckTask
                 }
             }
 
-        /** Probes all three endpoints; a failing probe degrades, never aborts. */
-        internal fun probe(nowMs: Long): NetworkHealth {
-            val rpc = probeEndpoint("rpc") { probeRpc() }
+        /** Probes all endpoint groups; a failing probe degrades, never aborts. */
+        internal suspend fun probe(nowMs: Long): NetworkHealth {
+            // RPC: refresh every candidate (parallel probes + genesis verify +
+            // latency), auto-select the best node, then read chain + head from it.
+            val rpc = probeEndpoint("rpc") { probeRpcNodes() }
             val faucet = probeEndpoint("faucet") { probeFaucet() }
             val mesh = probeEndpoint("flopmesh") { probeFlopmesh() }
             val rpcResult = rpc.result
@@ -118,7 +132,7 @@ class NetworkCheckTask
             val result: Triple<Long, Long?, SubstrateChainSnapshot?>? = null,
         )
 
-        private fun probeEndpoint(name: String, block: () -> Probe): Probe =
+        private suspend fun probeEndpoint(name: String, block: suspend () -> Probe): Probe =
             try {
                 block()
             } catch (e: Exception) {
@@ -139,32 +153,54 @@ class NetworkCheckTask
             val genesis: String,
         )
 
-        /** RPC probe: chainInfo + genesis verification + head fallback. */
-        private fun probeRpc(): Probe {
-            val start = System.nanoTime()
-            val chainInfo = clients.substrate.chainInfo()
-            val genesis = clients.substrate.genesisHash()
-            val latencyMs = (System.nanoTime() - start) / NANOS_PER_MS
-            val genesisOk = genesis.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)
-            val head = if (genesisOk) runCatching { clients.substrate.headBlock() }.getOrNull() else null
+        /**
+         * MULTI-NODE RPC probe: refreshes the health of EVERY candidate in
+         * parallel (genesis-verified), auto-selects the fastest healthy node
+         * and reads chain identity + head from it. The task stays online as
+         * long as at least one node answers with the right genesis.
+         */
+        private suspend fun probeRpcNodes(): Probe {
+            // Feed user-configured custom endpoints into the registry first so
+            // they are part of this probe (and every later auto-selection).
+            val custom =
+                runCatching { settingsRepository.settings.first().customRpcUrl }.getOrNull()
+            rpcNodes.setCustomUrls(custom)
+            val nodes = rpcNodes.refresh()
+            val online = nodes.filter { it.online }
+            val best = online.minByOrNull { it.latencyMs ?: Long.MAX_VALUE }
+                ?: return Probe(
+                    health = EndpointHealth(
+                        endpoint = "rpc",
+                        online = false,
+                        latencyMs = null,
+                        lastCheckedEpochMs = 0,
+                        detail = "no RPC node online (${nodes.size} candidates probed)",
+                    ),
+                    online = false,
+                )
+            val bestRpc = SubstrateRpc(http = clients.http, rpcUrl = best.url)
+            val chainInfo = bestRpc.chainInfo()
+            val head = runCatching { bestRpc.headBlock() }.getOrNull()
             return Probe(
                 health = EndpointHealth(
                     endpoint = "rpc",
-                    online = genesisOk,
-                    latencyMs = latencyMs,
+                    online = true,
+                    latencyMs = best.latencyMs,
                     lastCheckedEpochMs = 0,
-                    detail = if (genesisOk) null else "genesis mismatch — wrong network?",
+                    detail = "auto-selected ${best.url} (${online.size}/${nodes.size} nodes online)",
                 ),
-                online = genesisOk,
-                genesis = genesis,
-                result = Triple(latencyMs, head, SubstrateChainSnapshot(chainInfo.chain, genesis)),
+                online = true,
+                genesis = FlConstants.D10_GENESIS_HASH,
+                result = Triple(best.latencyMs ?: 0, head, SubstrateChainSnapshot(chainInfo.chain, FlConstants.D10_GENESIS_HASH)),
             )
         }
 
-        /** Faucet probe: GET {FAUCET_URL}/chain — HTTP 200 = online. */
+        /** Faucet probe: GET {FAUCET_URL}/chain — HTTP 200 = online; also adopts
+         * the faucet-advertised RPC endpoint into the multi-node registry. */
         private fun probeFaucet(): Probe {
             val start = System.nanoTime()
-            clients.http.getText("${FlConstants.FAUCET_URL}/chain")
+            val body = clients.http.getText("${FlConstants.FAUCET_URL}/chain")
+            RpcNodeRegistry.rpcFromFaucetChainJson(body)?.let { rpcNodes.adoptDiscoveredRpc(it) }
             val latencyMs = (System.nanoTime() - start) / NANOS_PER_MS
             return Probe(
                 health = EndpointHealth(endpoint = "faucet", online = true, latencyMs = latencyMs, lastCheckedEpochMs = 0),

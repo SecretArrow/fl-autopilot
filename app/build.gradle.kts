@@ -19,7 +19,7 @@ android {
         minSdk = 26
         targetSdk = 36
         versionCode = (System.getenv("FL_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("FL_VERSION_NAME") ?: "0.1.0"
+        versionName = System.getenv("FL_VERSION_NAME") ?: "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("en")
 
@@ -48,11 +48,13 @@ android {
                         }.toInt()
                     output.versionCode.set((defaultConfig.versionCode ?: 1) + offset)
                 }
-                // Self-describing artifact names: app + version + ABI + build
-                // type, e.g. fl-autopilot-v1.0.0-arm64-v8a-release.apk.
+                // Exact release-artifact naming convention:
+                // <repository>_<version>_<abi>.apk, e.g. fl-autopilot_0.2.0_arm64-v8a.apk.
+                // Debug and release APKs land in separate output directories, so the
+                // shared name shape never collides.
                 val abiLabel = abi ?: "universal"
                 output.outputFileName.set(
-                    "fl-autopilot-v${defaultConfig.versionName}-$abiLabel-${variant.buildType ?: "debug"}.apk",
+                    "fl-autopilot_${defaultConfig.versionName}_$abiLabel.apk",
                 )
             }
         }

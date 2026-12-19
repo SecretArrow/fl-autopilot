@@ -12,6 +12,11 @@ import kotlinx.coroutines.flow.first
  * is only ever PROPOSED as an [AssistantEngine.PendingToolCall] — the user
  * confirms in the UI before anything changes.
  *
+ * MULTI-TASKING: every job fans its read-only tools out CONCURRENTLY
+ * (coroutineScope + async), and [runAll] executes the three jobs
+ * themselves in parallel — the whole autonomous pass finishes in the time
+ * of its slowest tool, not the sum of all of them.
+ *
  * Every report is assembled from real tool results; when a read fails the
  * report says so instead of inventing data.
  */
@@ -48,25 +53,44 @@ class AutonomousJobs
             }
 
         /**
-         * Full health sweep: diagnosis + network + wallet + task list,
-         * aggregated into one structured report. Read-only, always safe.
+         * MULTI-TASKING entry point: runs the health sweep, the settings
+         * review and the error-recovery pass CONCURRENTLY and merges their
+         * reports + pendings into one combined result.
          */
-        suspend fun checkEverything(context: AssistantSessionContext): JobReport {
-            val diagnosis = runReadOnly("diagnosis", context)
-            val network = runReadOnly("network_health", context)
-            val wallet = runReadOnly("wallet_status", context)
-            val tasks = runReadOnly("task_list", context)
-            val text =
-                buildString {
-                    appendLine("AUTONOMOUS CHECK — ${context.atEpochMs}")
-                    appendLine("Diagnosis: ${summaryOf(diagnosis)}")
-                    appendLine("Network: ${summaryOf(network)}")
-                    appendLine("Wallet: ${summaryOf(wallet)}")
-                    appendLine("Tasks: ${summaryOf(tasks)}")
-                    append("Limits: this job is read-only; any fix needs your confirmation.")
-                }
-            return JobReport(text = text, pendings = emptyList())
-        }
+        suspend fun runAll(context: AssistantSessionContext): JobReport =
+            kotlinx.coroutines.coroutineScope {
+                val health = kotlinx.coroutines.async { checkEverything(context) }
+                val settings = kotlinx.coroutines.async { optimizeSettings(context) }
+                val fixes = kotlinx.coroutines.async { fixErrors(context) }
+                val reports = listOf(health.await(), settings.await(), fixes.await())
+                JobReport(
+                    text = reports.joinToString("\n\n") { it.text },
+                    pendings = reports.flatMap { it.pendings },
+                )
+            }
+
+        /**
+         * Full health sweep: diagnosis + network + wallet + task list,
+         * aggregated into one structured report — all four reads dispatched
+         * CONCURRENTLY. Read-only, always safe.
+         */
+        suspend fun checkEverything(context: AssistantSessionContext): JobReport =
+            kotlinx.coroutines.coroutineScope {
+                val diagnosis = kotlinx.coroutines.async { runReadOnly("diagnosis", context) }
+                val network = kotlinx.coroutines.async { runReadOnly("network_health", context) }
+                val wallet = kotlinx.coroutines.async { runReadOnly("wallet_status", context) }
+                val tasks = kotlinx.coroutines.async { runReadOnly("task_list", context) }
+                val text =
+                    buildString {
+                        appendLine("AUTONOMOUS CHECK — ${context.atEpochMs}")
+                        appendLine("Diagnosis: ${summaryOf(diagnosis.await())}")
+                        appendLine("Network: ${summaryOf(network.await())}")
+                        appendLine("Wallet: ${summaryOf(wallet.await())}")
+                        appendLine("Tasks: ${summaryOf(tasks.await())}")
+                        append("Limits: this job is read-only; any fix needs your confirmation.")
+                    }
+                JobReport(text = text, pendings = emptyList())
+            }
 
         /**
          * Settings review: reads the current task configs and app settings and

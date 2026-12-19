@@ -121,22 +121,27 @@ object DataStoreModule {
     fun provideFlHttp(): FlHttp = FlHttp()
 
     /**
-     * Direct client surface for the automation engines. The RPC URL provider
-     * reads the user's custom endpoint from DataStore (empty = default).
+     * Direct client surface for the automation engines. The multi-node RPC
+     * provider feeds the [com.secretarrow.flap.core.chain.RpcNodeRegistry]'s
+     * ordered candidate list (user customs → auto-selected defaults →
+     * faucet-discovered nodes) into the failover-capable SubstrateRpc.
      */
     @Provides
     @Singleton
     fun provideChainClients(
         http: FlHttp,
+        rpcNodes: com.secretarrow.flap.core.chain.RpcNodeRegistry,
         dataStore: DataStore<Preferences>,
     ): ChainClients =
         ChainClients(
             http = http,
-            rpcUrlProvider = {
-                runCatching {
-                    runBlocking { dataStore.data.first()[RpcKeys.CUSTOM_RPC_URL] }
-                }.getOrNull()?.trim().takeIf { !it.isNullOrBlank() }
-                    ?: com.secretarrow.flap.core.chain.FlConstants.FLOP_RPC
+            rpcUrlsProvider = {
+                val custom =
+                    runCatching {
+                        runBlocking { dataStore.data.first()[RpcKeys.CUSTOM_RPC_URL] }
+                    }.getOrNull()
+                rpcNodes.setCustomUrls(custom)
+                rpcNodes.orderedForFailover()
             },
         )
 }
