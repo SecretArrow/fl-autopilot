@@ -30,7 +30,7 @@ export ANDROID_HOME=<sdk> JAVA_HOME=<jdk21>
 ./gradlew :app:assembleRelease      # 4 APK (arm64-v8a, armeabi-v7a, x86_64, universal)
 ```
 
-Artifact: `app/build/outputs/apk/**/fl-autopilot-v0.1.0-<abi>-<type>.apk`.
+Artifact: `app/build/outputs/apk/**/fl-autopilot_<version>_<abi>.apk` (exact `repository_version_abi` naming, e.g. `fl-autopilot_0.2.0_arm64-v8a.apk`).
 
 Signing rilis: set env `FL_STORE_FILE`, `FL_STORE_PASSWORD`, `FL_KEY_ALIAS`,
 `FL_KEY_PASSWORD`; tanpa itu build rilis di-sign debug key.
