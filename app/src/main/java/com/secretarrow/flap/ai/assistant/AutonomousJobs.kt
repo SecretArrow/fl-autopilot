@@ -4,6 +4,8 @@ import com.secretarrow.flap.automation.TaskConfigStore
 import com.secretarrow.flap.core.data.repo.SettingsRepository
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 
 /**
@@ -58,10 +60,10 @@ class AutonomousJobs
          * reports + pendings into one combined result.
          */
         suspend fun runAll(context: AssistantSessionContext): JobReport =
-            kotlinx.coroutines.coroutineScope {
-                val health = kotlinx.coroutines.async { checkEverything(context) }
-                val settings = kotlinx.coroutines.async { optimizeSettings(context) }
-                val fixes = kotlinx.coroutines.async { fixErrors(context) }
+            coroutineScope {
+                val health = async { checkEverything(context) }
+                val settings = async { optimizeSettings(context) }
+                val fixes = async { fixErrors(context) }
                 val reports = listOf(health.await(), settings.await(), fixes.await())
                 JobReport(
                     text = reports.joinToString("\n\n") { it.text },
@@ -75,11 +77,11 @@ class AutonomousJobs
          * CONCURRENTLY. Read-only, always safe.
          */
         suspend fun checkEverything(context: AssistantSessionContext): JobReport =
-            kotlinx.coroutines.coroutineScope {
-                val diagnosis = kotlinx.coroutines.async { runReadOnly("diagnosis", context) }
-                val network = kotlinx.coroutines.async { runReadOnly("network_health", context) }
-                val wallet = kotlinx.coroutines.async { runReadOnly("wallet_status", context) }
-                val tasks = kotlinx.coroutines.async { runReadOnly("task_list", context) }
+            coroutineScope {
+                val diagnosis = async { runReadOnly("diagnosis", context) }
+                val network = async { runReadOnly("network_health", context) }
+                val wallet = async { runReadOnly("wallet_status", context) }
+                val tasks = async { runReadOnly("task_list", context) }
                 val text =
                     buildString {
                         appendLine("AUTONOMOUS CHECK — ${context.atEpochMs}")

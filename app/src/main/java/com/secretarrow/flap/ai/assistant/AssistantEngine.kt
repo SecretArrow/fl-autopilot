@@ -7,6 +7,9 @@ import com.secretarrow.flap.engine.NetworkMonitor
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -378,12 +381,10 @@ class AssistantEngine
             if (calls.isEmpty()) {
                 emptyList()
             } else {
-                kotlinx.coroutines.coroutineScope {
+                coroutineScope {
                     calls
-                        .map { call -> kotlinx.coroutines.async { handleCall(call, context) } }
-                        .let { deferred ->
-                            kotlinx.coroutines.awaitAll(deferred)
-                        }
+                        .map { call -> async { handleCall(call, context) } }
+                        .awaitAll()
                 }
             }
 
