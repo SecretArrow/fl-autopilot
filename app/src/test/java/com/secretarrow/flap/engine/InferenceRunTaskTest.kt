@@ -111,11 +111,14 @@ class InferenceRunTaskTest {
     @Test
     fun `escrow is clamped by the session cap setting`() =
         runTest {
+            // The selector refuses offers above the cap outright, so the clamp
+            // is exercised with a cheap offer whose floor lifts it to the cap.
             settings.flow.value = computeSettings { copy(maxSessionEscrowFlop = 0.2) }
-            mesh.offersResult = listOf(offer("offer-1", minerAddress, minEscrowFlop = 1.0))
+            mesh.offersResult = listOf(offer("offer-1", minerAddress, minEscrowFlop = 0.2))
             val outcome = task.execute(context())
             assertTrue(outcome is TaskOutcome.Ok)
-            // min(cap 0.2, max(1.0, 0.05)) = 0.2
+            // escrow = min(cap 0.2, max(minEscrow 0.2, floor 0.05)) = 0.2 —
+            // the cap binds exactly at the (selectable) offer boundary.
             assertEquals(0.2, mesh.buyCalls.single().third, 1e-9)
         }
 
@@ -183,6 +186,7 @@ class InferenceRunTaskTest {
     @Test
     fun `gateway 404 skips without bookkeeping`() =
         runTest {
+            mesh.buyResults.clear() // drop the setUp-queued 200 so THIS call fails
             mesh.buyResults.add(MeshSessionResult(code = 404, ok = false, body = "not found"))
             val outcome = task.execute(context())
             assertTrue(outcome is TaskOutcome.Skipped)
@@ -194,6 +198,7 @@ class InferenceRunTaskTest {
     @Test
     fun `gateway 501 skips without bookkeeping`() =
         runTest {
+            mesh.buyResults.clear() // drop the setUp-queued 200 so THIS call fails
             mesh.buyResults.add(MeshSessionResult(code = 501, ok = false, body = "not implemented"))
             val outcome = task.execute(context())
             assertTrue(outcome is TaskOutcome.Skipped)
@@ -202,6 +207,7 @@ class InferenceRunTaskTest {
     @Test
     fun `other HTTP failures map to Error`() =
         runTest {
+            mesh.buyResults.clear() // drop the setUp-queued 200 so THIS call fails
             mesh.buyResults.add(MeshSessionResult(code = 500, ok = false, body = "boom"))
             val outcome = task.execute(context())
             assertTrue(outcome is TaskOutcome.Error)

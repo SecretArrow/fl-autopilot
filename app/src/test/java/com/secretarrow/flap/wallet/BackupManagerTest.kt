@@ -232,7 +232,10 @@ class BackupManagerTest {
             assertTrue(restore.imported)
             assertFalse(restore.alreadyPresent)
             assertEquals(WalletKeys.importWallet(TEST_MNEMONIC_12).address, restore.address)
-            assertEquals(TEST_MNEMONIC_12, walletRepository.importWalletCalls.single().second)
+            // Initial import + the restore re-import: the LAST call carries
+            // the restored phrase.
+            assertEquals(2, walletRepository.importWalletCalls.size)
+            assertEquals(TEST_MNEMONIC_12, walletRepository.importWalletCalls.last().second)
         }
 
     @Test
@@ -317,7 +320,8 @@ class BackupManagerTest {
             assertTrue(restore.alreadyPresent)
             assertTrue(restore.matchedExisting)
             assertEquals(before.address, restore.address)
-            assertTrue(walletRepository.importWalletCalls.isEmpty())
+            // Only the test's own initial import; the restore imported nothing.
+            assertEquals(1, walletRepository.importWalletCalls.size)
         }
 
     @Test

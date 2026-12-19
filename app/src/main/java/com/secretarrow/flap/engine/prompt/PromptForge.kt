@@ -155,11 +155,16 @@ class PromptForge
             while (true) {
                 val picked = pickLayers(random)
                 val signature = buildSignature(picked)
-                if (signature !in recentSignatures || attempt >= MAX_SIGNATURE_RETRIES) {
+                // Seeded requests bypass the anti-repeat ring entirely: their
+                // contract is raw determinism (same seed → same prompt), which
+                // the ring would defeat by regenerating a repeated draw.
+                if (request.seed != null || signature !in recentSignatures || attempt >= MAX_SIGNATURE_RETRIES) {
                     if (recentSignatures.size >= SIGNATURE_HISTORY) {
                         recentSignatures.removeFirst()
                     }
-                    recentSignatures.addLast(signature)
+                    if (request.seed == null) {
+                        recentSignatures.addLast(signature)
+                    }
                     val text = assemble(picked, request.targetChars, random)
                     return ForgedPrompt(
                         text = text,
@@ -355,20 +360,31 @@ class PromptForge
                 )
 
             var text = parts.joinToString(" ")
-            // Pad with expanders (at most three) when under target.
+            // Pad with expanders when under the target. The band floor is
+            // MIN_PROMPT_CHARS: a draw whose base layers are too short keeps
+            // appending (cycling the shuffled expanders) until it clears the
+            // floor; the 3-expander cap only governs padding toward the TARGET.
             val expanders = PromptCorpus.expanders.shuffled(random)
             var used = 0
-            while (text.length < targetChars && used < MAX_EXPANDERS) {
+            while ((text.length < targetChars && used < MAX_EXPANDERS) ||
+                (text.length + pick.nonce.length + 1 < MIN_PROMPT_CHARS)
+            ) {
                 text += " " + expanders[used % expanders.size]
                 used++
             }
-            // The corpus occasionally draws layers whose sum overshoots the
-            // band; trim whole parts (never mid-word) until the assembled
-            // text + nonce fits MAX_PROMPT_CHARS.
+            // Band normalization: trim whole parts (never mid-word) when the
+            // assembled text + nonce overshoots MAX_PROMPT_CHARS, then re-pad
+            // with the SHORTEST expanders when it fell under MIN_PROMPT_CHARS.
             var partsList = parts.toMutableList()
             while (text.length + pick.nonce.length + 1 > MAX_PROMPT_CHARS && partsList.size > 1) {
                 partsList.removeAt(partsList.size - 1)
                 text = partsList.joinToString(" ")
+            }
+            var padIdx = 0
+            val shortExpanders = expanders.sortedBy { it.length }
+            while (text.length + pick.nonce.length + 1 < MIN_PROMPT_CHARS) {
+                text += " " + shortExpanders[padIdx % shortExpanders.size]
+                padIdx++
             }
             return "$text ${pick.nonce}"
         }
@@ -390,7 +406,7 @@ class PromptForge
                 (1..NONCE_SUFFIX_CHARS)
                     .map { NONCE_ALPHABET[random.nextInt(NONCE_ALPHABET.length)] }
                     .joinToString("")
-            return "reference: fp-${epoch.toString(36)}-$suffix"
+            return "fp-${epoch.toString(36)}-$suffix"
         }
 
         /** Farm session nonce (deterministic from the session seed's draw stream). */
@@ -429,6 +445,9 @@ class PromptForge
 
             /** Hard upper bound for single-session prompts (the 200–320 band). */
             const val MAX_PROMPT_CHARS = 320
+
+            /** Hard lower bound for single-session prompts (the 200–320 band). */
+            const val MIN_PROMPT_CHARS = 200
 
             /** AI rejections before accepting anyway (logged warning). */
             const val MAX_AI_REJECTIONS = 3

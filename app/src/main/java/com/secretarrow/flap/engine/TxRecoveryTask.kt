@@ -155,6 +155,19 @@ class TxRecoveryTask
                     // nonce+signature — the repository never signs a fresh one).
                     claim.receipt != null -> {
                         val updated = faucetRepository.reconcileClaim(claim.toDomainRecord())
+                        // Persist the reconciled verdict — otherwise the row
+                        // stays unreconciled and is reprocessed every pass.
+                        if (updated.kind != ClaimOutcomeKind.Unknown) {
+                            claimDao.update(
+                                claim.copy(
+                                    reconciled = true,
+                                    outcomeKind = updated.kind.name,
+                                    amountFlop = updated.amountFlop ?: claim.amountFlop,
+                                    txHash = updated.txHash ?: claim.txHash,
+                                    transferStatus = updated.transferStatus ?: claim.transferStatus,
+                                ),
+                            )
+                        }
                         when (updated.kind) {
                             ClaimOutcomeKind.Granted -> {
                                 // The original Unknown attempt wrote no

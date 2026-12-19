@@ -22,8 +22,9 @@ class FarmMathTest {
 
     @Test
     fun `voucher is min of escrow and gn times conversion`() {
-        // Playbook: 4 turns → 0.1501 FLOP at the standard 0.5 escrow.
-        assertEquals(0.1501, FarmMath.sessionVoucherFlop(), 1e-9)
+        // Playbook: 4 turns → G_n 7.503.124 × 2e-8 = 0.15006248 FLOP
+        // (displayed as 0.1501 at 4 dp) at the standard 0.5 escrow.
+        assertEquals(FarmMath.GN_PER_SESSION * FarmMath.GN_TO_FLOP, FarmMath.sessionVoucherFlop(), 1e-12)
         // A tiny escrow caps the voucher below the G_n term.
         assertEquals(0.01, FarmMath.voucherFlop(escrowFlop = 0.01, gn = FarmMath.GN_PER_SESSION), 1e-12)
         // Zero G_n earns nothing regardless of escrow.
