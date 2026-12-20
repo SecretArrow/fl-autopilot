@@ -278,8 +278,13 @@ class BackupManagerTest {
             val tampered =
                 file.readText().lines().joinToString("\n") { line ->
                     if (line.startsWith("payload:")) {
-                        // Flip the last base64 char of the ciphertext.
-                        "payload:" + line.removePrefix("payload:").dropLast(1) + "A"
+                        // Flip the last base64 char of the ciphertext to a
+                        // GUARANTEED-different char — appending 'A' is a no-op
+                        // whenever the original already ends in 'A', which
+                        // made this test flaky (the untampered restore then
+                        // succeeded).
+                        val cipher = line.removePrefix("payload:")
+                        "payload:" + cipher.dropLast(1) + if (cipher.last() == 'A') 'B' else 'A'
                     } else {
                         line
                     }

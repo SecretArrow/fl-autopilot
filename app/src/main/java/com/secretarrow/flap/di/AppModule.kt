@@ -54,6 +54,11 @@ import kotlinx.coroutines.runBlocking
 
 private const val DATASTORE_NAME = "fl_settings"
 
+/** Marker for the verified built-in FLOP testnet RPC endpoints injected into [RpcNodeRegistry]. */
+@javax.inject.Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class BuiltInRpcEndpoints
+
 @Module
 @InstallIn(SingletonComponent::class)
 object DataStoreModule {
@@ -119,6 +124,16 @@ object DataStoreModule {
     @Provides
     @Singleton
     fun provideFlHttp(): FlHttp = FlHttp()
+
+    /**
+     * The verified built-in FLOP testnet RPC endpoints — injected (not
+     * hard-wired) into [RpcNodeRegistry] so unit tests can pin the candidate
+     * pool to their own mock nodes and never touch the real network.
+     */
+    @Provides
+    @Singleton
+    @BuiltInRpcEndpoints
+    fun provideBuiltInRpcEndpoints(): List<String> = com.secretarrow.flap.core.chain.RpcNodeRegistry.BUILT_IN
 
     /**
      * Direct client surface for the automation engines. The multi-node RPC

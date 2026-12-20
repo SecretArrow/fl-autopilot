@@ -40,6 +40,8 @@ class RpcNodeRegistry
     constructor(
         private val http: FlHttp,
         private val clock: () -> Long,
+        /** Verified built-ins injected so tests can pin the pool hermetically. */
+        @com.secretarrow.flap.di.BuiltInRpcEndpoints private val builtIn: List<String> = BUILT_IN,
     ) {
         /** Health snapshot of one candidate endpoint. */
         data class NodeHealth(
@@ -84,7 +86,7 @@ class RpcNodeRegistry
 
         /** The current candidate list: custom first, built-ins, discovered last. */
         fun candidates(): List<String> =
-            (customUrls + BUILT_IN + discoveredUrls)
+            (customUrls + builtIn + discoveredUrls)
                 .mapNotNull(::normalizeEndpoint)
                 .distinct()
 
@@ -191,7 +193,14 @@ class RpcNodeRegistry
                     lastCheckedEpochMs = clock(),
                     detail = if (genesisOk) null else "genesis mismatch — wrong network?",
                 )
-            } catch (e: java.io.IOException) {
+            } catch (e: Exception) {
+                // A probe must NEVER kill the whole refresh(): transport
+                // failures (IOException), HTTP/JSON errors
+                // (RpcEndpointException) AND JSON-RPC protocol answers
+                // (IllegalStateException — e.g. a proxy answering "method not
+                // found") all mean the same thing here: this node is not
+                // usable right now. Count it, smooth it, carry on with the
+                // other nodes.
                 val failures = (probeFailures[url] ?: 0) + 1
                 probeFailures[url] = failures
                 val wasOnline = healthMap[url]?.online == true

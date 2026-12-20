@@ -16,6 +16,10 @@ import org.junit.Test
  * blink red on any transient timeout). A node goes offline only after
  * OFFLINE_AFTER_PROBE_FAILURES consecutive failed probes — and any success
  * resets the counter, so "rpc off" now means really off, not a blip.
+ *
+ * The registry pins [RpcNodeRegistry]'s built-in endpoints to an empty list
+ * so the candidate pool is ONLY the mock server — no real-network probes,
+ * no cross-test interference, and `.single()` is exact.
  */
 class RpcNodeRegistrySmoothingTest {
     private fun genesisResponse() =
@@ -26,7 +30,7 @@ class RpcNodeRegistrySmoothingTest {
             .build()
 
     private fun healthyRegistry(server: MockWebServer) =
-        RpcNodeRegistry(FlHttp(), clock = { 0L }).apply {
+        RpcNodeRegistry(FlHttp(), clock = { 0L }, builtIn = emptyList()).apply {
             setCustomUrls(server.url("/").toString())
         }
 
@@ -121,7 +125,7 @@ class RpcNodeRegistrySmoothingTest {
         val deadUrl = dead.url("/").toString()
         dead.close() // never answered anything
 
-        val registry = RpcNodeRegistry(FlHttp(), clock = { 0L }).apply { setCustomUrls(deadUrl) }
+        val registry = RpcNodeRegistry(FlHttp(), clock = { 0L }, builtIn = emptyList()).apply { setCustomUrls(deadUrl) }
         val health = runBlocking(Dispatchers.IO) { registry.refresh().single() }
         assertFalse("no evidence of health → no smoothing benefit", health.online)
     }
