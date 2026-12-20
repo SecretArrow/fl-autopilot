@@ -302,9 +302,9 @@ class WalletRepositoryImpl
             /** Guidance shown when a wallet's phrase is unrecoverable. */
             internal const val LEGACY_WALLET_GUIDANCE =
                 "This wallet's recovery phrase cannot be decrypted: it was stored by an obsolete app " +
-                "build (v0.1.0) whose encryption format is irrecoverably incomplete. Your on-chain " +
-                "funds are NOT affected, but signing and backups are impossible with this wallet. " +
-                "Delete it in the Danger zone below, then create or import a new wallet."
+                    "build (v0.1.0) whose encryption format is irrecoverably incomplete. Your on-chain " +
+                    "funds are NOT affected, but signing and backups are impossible with this wallet. " +
+                    "Delete it in the Danger zone below, then create or import a new wallet."
         }
     }
 

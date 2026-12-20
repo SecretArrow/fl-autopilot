@@ -62,7 +62,10 @@ interface CryptoVault {
  * carries the actionable guidance so UI and engines surface it verbatim
  * instead of a raw `AEADBadTagException`.
  */
-class LegacyVaultBlobException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+class LegacyVaultBlobException(
+    message: String,
+    cause: Throwable? = null,
+) : IllegalStateException(message, cause)
 
 @Singleton
 class KeystoreVault
@@ -209,10 +212,10 @@ class KeystoreVault
             /** Shared, actionable failure text for every dead legacy blob. */
             internal const val LEGACY_UNREADABLE_MESSAGE =
                 "This wallet's recovery phrase cannot be decrypted: it was stored by an obsolete app " +
-                "build (v0.1.0) whose encryption format is irrecoverably incomplete, so no app version " +
-                "can read it again. Your on-chain funds are NOT affected — the address and balances " +
-                "still work — but signing (faucet claim, miner purchase) and backups are impossible " +
-                "with this wallet. To keep automating: delete this wallet (Danger zone on the Wallet " +
-                "page or Security Center) and create or import a new one."
+                    "build (v0.1.0) whose encryption format is irrecoverably incomplete, so no app version " +
+                    "can read it again. Your on-chain funds are NOT affected — the address and balances " +
+                    "still work — but signing (faucet claim, miner purchase) and backups are impossible " +
+                    "with this wallet. To keep automating: delete this wallet (Danger zone on the Wallet " +
+                    "page or Security Center) and create or import a new one."
         }
     }

@@ -292,11 +292,12 @@ private fun WalletMain(
         if (state.phraseReadable == false) {
             item {
                 InlineBanner(
-                    text = "Recovery phrase unreadable (legacy encryption bug). This wallet was created by " +
-                        "app v0.1.0, whose encryption format is irrecoverably incomplete — no app version can " +
-                        "decrypt its phrase, so faucet claims, miner purchases and backups cannot work. Your " +
-                        "on-chain funds are NOT affected (address and balances still work). To keep automating: " +
-                        "delete this wallet in the Danger zone below, then create or import a new one.",
+                    text =
+                        "Recovery phrase unreadable (legacy encryption bug). This wallet was created by " +
+                            "app v0.1.0, whose encryption format is irrecoverably incomplete — no app version can " +
+                            "decrypt its phrase, so faucet claims, miner purchases and backups cannot work. Your " +
+                            "on-chain funds are NOT affected (address and balances still work). To keep automating: " +
+                            "delete this wallet in the Danger zone below, then create or import a new one.",
                     severity = BannerSeverity.Error,
                 )
             }

@@ -4,13 +4,13 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.secretarrow.flap.core.crypto.CryptoVault
+import com.secretarrow.flap.core.crypto.LegacyVaultBlobException
 import com.secretarrow.flap.core.data.db.AutomationStateDao
 import com.secretarrow.flap.core.data.db.AutomationStateEntity
 import com.secretarrow.flap.core.data.db.BackupRegistryDao
 import com.secretarrow.flap.core.data.db.BackupRegistryEntity
 import com.secretarrow.flap.core.data.model.WalletAccount
 import com.secretarrow.flap.core.data.repo.WalletRepository
-import com.secretarrow.flap.core.crypto.LegacyVaultBlobException
 import com.secretarrow.flap.testing.TEST_MNEMONIC_12
 import java.security.MessageDigest
 import javax.crypto.Cipher
@@ -113,8 +113,7 @@ class FakeWalletRepository : WalletRepository {
         return seeds[id] ?: error("No recovery phrase stored for this account")
     }
 
-    override suspend fun isPhraseReadable(id: String): Boolean =
-        unreadable ?: seeds.containsKey(id)
+    override suspend fun isPhraseReadable(id: String): Boolean = unreadable ?: seeds.containsKey(id)
 
     override suspend fun refreshBalance(id: String): WalletAccount = accountsFlow.value.first { it.id == id }
 
@@ -128,7 +127,10 @@ class FakeWalletRepository : WalletRepository {
             WalletAccount(
                 id = "account-${accountsFlow.value.size}",
                 name = name.ifBlank { "Autopilot Wallet" },
-                address = com.secretarrow.flap.core.crypto.WalletKeys.importWallet(mnemonic).address,
+                address =
+                    com.secretarrow.flap.core.crypto.WalletKeys
+                        .importWallet(mnemonic)
+                        .address,
                 publicKeyHex = "",
                 createdAt = 0L,
                 mnemonicWordCount = mnemonic.trim().split("\\s+".toRegex()).size,
@@ -253,7 +255,13 @@ class WalletSecurityCenterTest {
                     phraseUnreadable = true,
                 )
             assertTrue(result.isFailure)
-            assertTrue(result.exceptionOrNull()?.message.orEmpty().startsWith("Address mismatch"))
+            assertTrue(
+                result
+                    .exceptionOrNull()
+                    ?.message
+                    .orEmpty()
+                    .startsWith("Address mismatch"),
+            )
             assertEquals(1, walletRepository.walletCount())
         }
 

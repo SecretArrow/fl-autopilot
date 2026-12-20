@@ -123,7 +123,7 @@ class WalletSecurityCenter
                 if (phraseReadable == false) {
                     risks +=
                         "Wallet phrase unreadable (legacy encryption bug) — faucet claims, miner " +
-                            "purchases and backups cannot work. Delete this wallet and create a new one"
+                        "purchases and backups cannot work. Delete this wallet and create a new one"
                 }
                 if (account != null && phraseReadable == true && freshness == null) {
                     risks += "No verified backup — the seed would be lost with this device"

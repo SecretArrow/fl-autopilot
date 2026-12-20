@@ -86,10 +86,9 @@ class WalletViewModel
                 phraseReadable,
                 freshMnemonic,
                 revealedMnemonic,
-                message,
-                combine(backups, freshness) { b, f -> b to f },
-            ) { busy, readable, fresh, revealed, message, backupPair ->
-                Pane(busy, readable, fresh, revealed, message, backupPair.first, backupPair.second)
+                combine(message, backups, freshness) { msg, b, f -> Triple(msg, b, f) },
+            ) { busy, readable, fresh, revealed, (msg, backupList, freshnessValue) ->
+                Pane(busy, readable, fresh, revealed, msg, backupList, freshnessValue)
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
@@ -134,10 +133,11 @@ class WalletViewModel
          * phrase is readable at all — false marks the legacy-wallet banner.
          */
         private suspend fun refreshPhraseReadability() {
-            val wallet = walletRepository.activeAccount.firstOrNull() ?: run {
-                phraseReadable.value = null
-                return
-            }
+            val wallet =
+                walletRepository.activeAccount.firstOrNull() ?: run {
+                    phraseReadable.value = null
+                    return
+                }
             phraseReadable.value = walletRepository.isPhraseReadable(wallet.id)
         }
 
