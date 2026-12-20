@@ -58,7 +58,6 @@ import com.secretarrow.flap.core.util.copyToClipboard
 import com.secretarrow.flap.service.AutopilotService
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /** Home screen: service state, wallet summary, network, stats, activity. */
 @Composable
@@ -268,7 +267,8 @@ private fun ServiceCard(
             }
         }
         if (running && state.pulse.lastTickAtEpochMs > 0) {
-            val at = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(state.pulse.lastTickAtEpochMs))
+            val locale = androidx.compose.ui.platform.LocalLocale.current.platformLocale
+            val at = SimpleDateFormat("HH:mm:ss", locale).format(Date(state.pulse.lastTickAtEpochMs))
             Text(
                 text =
                     "Live — last scheduler pass $at • ${state.pulse.tickCount} passes" +
