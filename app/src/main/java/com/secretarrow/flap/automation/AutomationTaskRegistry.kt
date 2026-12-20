@@ -5,9 +5,11 @@ import javax.inject.Singleton
 
 /**
  * Lookup of the [AutomationTask] implementation for every [TaskId]. Engines
- * are contributed through the Hilt multibound set (see `di/TaskModule.kt`);
- * a missing binding is a hard configuration error surfaced to the user as a
- * terminal outcome — never silently ignored.
+ * are contributed through the Hilt multibound set (see `di/TaskModule.kt`).
+ * A missing binding is surfaced honestly by MANUAL actions (Run Now reports
+ * a terminal "no engine bound" outcome) — while the automatic tick only
+ * executes installed engines, so a build gap can never spam phantom errors
+ * or auto-pause notifications.
  */
 @Singleton
 class AutomationTaskRegistry

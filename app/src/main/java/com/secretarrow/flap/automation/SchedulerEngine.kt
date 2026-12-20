@@ -47,6 +47,9 @@ class SchedulerEngine
         /** The effective interval of a task: the configured value clamped to its floor. */
         fun effectiveInterval(config: TaskConfig): Long = config.effectiveIntervalSeconds
 
+        /** The effective interval in MILLISECONDS (epoch-ms arithmetic everywhere below). */
+        private fun intervalMs(config: TaskConfig): Long = effectiveInterval(config) * 1000L
+
         /**
          * One scheduler pass. Safe to call concurrently (per-task mutexes); cheap
          * when nothing is due. Returns the ids executed this tick.
@@ -62,7 +65,13 @@ class SchedulerEngine
                 val address = wallet?.address
 
                 val due =
-                    TaskId.entries
+                    // Only INSTALLED engines run: a TaskId with no bound
+                    // implementation is a build configuration gap, not a user
+                    // task — executing it would emit a terminal "no engine
+                    // bound" error (and a spurious auto-pause notification)
+                    // for every missing binding on every tick.
+                    registry.all
+                        .map { it.taskId }
                         .filter { id ->
                             val cfg = configs[id] ?: return@filter false
                             val st = states[id]
@@ -266,11 +275,11 @@ class SchedulerEngine
                     base.copy(
                         consecutiveFailures = 0,
                         autoPaused = false,
-                        nextRunAtEpochMs = t + effectiveInterval(cfg),
+                        nextRunAtEpochMs = t + intervalMs(cfg),
                     )
                 is TaskOutcome.Skipped ->
                     base.copy(
-                        nextRunAtEpochMs = t + effectiveInterval(cfg),
+                        nextRunAtEpochMs = t + intervalMs(cfg),
                     )
                 is TaskOutcome.Error -> {
                     val failures = state.consecutiveFailures + 1
@@ -322,7 +331,7 @@ class SchedulerEngine
                 st.copy(
                     lastResult = "skipped: $reason",
                     lastResultOk = null,
-                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + effectiveInterval(cfg)),
+                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + intervalMs(cfg)),
                 )
             }
             logDao.insert(
