@@ -17,6 +17,65 @@ class SubstrateRpcFailoverTest {
             .build()
 
     @Test
+    fun `genesis probe uses the standard chain_getBlockHash method`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(ok("""{"result":"0x${"00".repeat(32)}"}"""))
+        try {
+            val rpc = SubstrateRpc(http = FlHttp(), rpcUrl = server.url("/").toString())
+            assertEquals("0x" + "00".repeat(32), rpc.genesisHash())
+            // Live regression (2026-12-20): the testnet front answers -32601
+            // for the legacy state_getBlockHash alias — the probe must lead
+            // with the standard method every Substrate node serves.
+            val body =
+                server
+                    .takeRequest()
+                    .body
+                    ?.utf8()
+                    .orEmpty()
+            assertTrue(body.contains("\"method\":\"chain_getBlockHash\""))
+            assertEquals(1, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `genesis probe falls back to the legacy alias when a proxy rejects the standard method`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}""")
+                .build(),
+        )
+        server.enqueue(ok("""{"result":"0x${"00".repeat(32)}"}"""))
+        try {
+            val rpc = SubstrateRpc(http = FlHttp(), rpcUrl = server.url("/").toString())
+            assertEquals("0x" + "00".repeat(32), rpc.genesisHash())
+            val first =
+                server
+                    .takeRequest()
+                    .body
+                    ?.utf8()
+                    .orEmpty()
+            val second =
+                server
+                    .takeRequest()
+                    .body
+                    ?.utf8()
+                    .orEmpty()
+            assertTrue(first.contains("\"method\":\"chain_getBlockHash\""))
+            assertTrue(second.contains("\"method\":\"state_getBlockHash\""))
+            assertEquals(2, server.requestCount)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
     fun `fails over to the secondary endpoint when the primary returns HTTP errors`() {
         val dead = MockWebServer()
         val alive = MockWebServer()

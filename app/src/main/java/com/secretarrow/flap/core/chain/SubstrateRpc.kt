@@ -184,12 +184,28 @@ class SubstrateRpc(
     }
 
     /**
-     * The chain genesis hash: `state_getBlockHash(0)`. Doubles as the network
+     * The chain genesis hash: `chain_getBlockHash(0)`. Doubles as the network
      * identity check — must equal [FlConstants.D10_GENESIS_HASH] on the FLOP
      * testnet before anything is signed against this RPC endpoint.
+     *
+     * METHOD PORTABILITY (live regression, 2026-12-20): the testnet RPC front
+     * started rejecting the legacy `state_getBlockHash` alias with -32601
+     * "Method not found", which took EVERY health probe — and with it the
+     * whole dashboard — offline while the node was perfectly healthy. The
+     * standard `chain_getBlockHash` answers on every Substrate node and is
+     * tried FIRST; the legacy alias is kept as a fallback for custom
+     * endpoints behind older proxies that whitelist only the state_ form.
      */
     fun genesisHash(): String {
-        val result = rpcCall("state_getBlockHash", buildParams(listOf("0")))
+        val result =
+            try {
+                rpcCall("chain_getBlockHash", buildParams(listOf("0")))
+            } catch (_: IllegalStateException) {
+                // JSON-RPC protocol answer (e.g. a proxy's "method not
+                // found") — the node answered, so retry once through the
+                // legacy alias before declaring this endpoint unusable.
+                rpcCall("state_getBlockHash", buildParams(listOf("0")))
+            }
         return (result as? kotlinx.serialization.json.JsonPrimitive)?.content
             ?: error("block hash result was not a string")
     }

@@ -129,4 +129,38 @@ class RpcNodeRegistrySmoothingTest {
         val health = runBlocking(Dispatchers.IO) { registry.refresh().single() }
         assertFalse("no evidence of health → no smoothing benefit", health.online)
     }
+
+    /**
+     * Live-regression guard (2026-12-20): the testnet RPC front started
+     * answering -32601 "Method not found" for the legacy `state_getBlockHash`
+     * alias, which took every node's health probe offline while the chain was
+     * perfectly healthy. genesisHash() must lead with the standard
+     * `chain_getBlockHash` AND fall back to the legacy alias when a proxy
+     * rejects the standard one — either shape probes online.
+     *
+     * This mock serves ONLY the legacy alias (standard rejected first, legacy
+     * answered second) — the inverse of the live front, so both directions of
+     * the method-portability fix stay pinned.
+     */
+    @Test
+    fun `a node that only serves the legacy hash alias still probes online`() {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(
+            MockResponse
+                .Builder()
+                .code(200)
+                .body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method not found"}}""")
+                .build(),
+        )
+        server.enqueue(genesisResponse())
+        try {
+            val registry = healthyRegistry(server)
+            val health = runBlocking(Dispatchers.IO) { registry.refresh().single() }
+            assertTrue("a -32601 on the standard method must fall back to the legacy alias", health.online)
+            assertEquals(null, health.detail)
+        } finally {
+            server.close()
+        }
+    }
 }
