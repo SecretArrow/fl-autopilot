@@ -36,6 +36,14 @@ interface WalletRepository {
 
     suspend fun revealMnemonic(id: String): String
 
+    /**
+     * True when the stored seed blob can actually be decrypted (and, for a
+     * legacy v0.1.0 blob that still opens, upgrades it in place to the
+     * current v2 format). False for wallets whose phrase is unrecoverable —
+     * the UI uses this to show the legacy-wallet guidance banner.
+     */
+    suspend fun isPhraseReadable(id: String): Boolean
+
     suspend fun refreshBalance(id: String): WalletAccount
 
     suspend fun getAccount(id: String): WalletAccount?

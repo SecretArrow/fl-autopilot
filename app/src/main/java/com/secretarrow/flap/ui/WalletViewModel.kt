@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -24,6 +25,12 @@ data class WalletUiState(
     /** Null while the initial walletCount check is in flight. */
     val hasWallet: Boolean? = null,
     val wallet: WalletAccount? = null,
+    /**
+     * Null while the readability check is in flight; false = the stored
+     * phrase cannot be decrypted (legacy v0.1.0 encryption bug) — the main
+     * view renders the permanent guidance banner and signing will fail.
+     */
+    val phraseReadable: Boolean? = null,
     // --- create / import ---
     val busy: Boolean = false,
     /** The freshly generated recovery phrase after a successful create. */
@@ -54,6 +61,7 @@ class WalletViewModel
         private val backupManager: BackupManager,
     ) : ViewModel() {
         private val hasWallet = MutableStateFlow<Boolean?>(null)
+        private val phraseReadable = MutableStateFlow<Boolean?>(null)
         private val busy = MutableStateFlow(false)
         private val freshMnemonic = MutableStateFlow<String?>(null)
         private val revealedMnemonic = MutableStateFlow<String?>(null)
@@ -64,6 +72,7 @@ class WalletViewModel
 
         private data class Pane(
             val busy: Boolean,
+            val phraseReadable: Boolean?,
             val freshMnemonic: String?,
             val revealedMnemonic: String?,
             val message: Pair<String, UiSeverity>?,
@@ -74,16 +83,17 @@ class WalletViewModel
         private val pane: StateFlow<Pane> =
             combine(
                 busy,
+                phraseReadable,
                 freshMnemonic,
                 revealedMnemonic,
                 message,
                 combine(backups, freshness) { b, f -> b to f },
-            ) { busy, fresh, revealed, message, backupPair ->
-                Pane(busy, fresh, revealed, message, backupPair.first, backupPair.second)
+            ) { busy, readable, fresh, revealed, message, backupPair ->
+                Pane(busy, readable, fresh, revealed, message, backupPair.first, backupPair.second)
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
-                Pane(false, null, null, null, emptyList(), null),
+                Pane(false, null, null, null, null, emptyList(), null),
             )
 
         val uiState: StateFlow<WalletUiState> =
@@ -92,6 +102,7 @@ class WalletViewModel
                     loading = false,
                     hasWallet = has,
                     wallet = wallet,
+                    phraseReadable = pane.phraseReadable,
                     busy = pane.busy,
                     freshMnemonic = pane.freshMnemonic,
                     revealedMnemonic = pane.revealedMnemonic,
@@ -113,8 +124,21 @@ class WalletViewModel
         init {
             viewModelScope.launch {
                 hasWallet.value = walletRepository.walletCount() > 0
+                refreshPhraseReadability()
                 refreshBackupInfo()
             }
+        }
+
+        /**
+         * Decrypts the active wallet's stored blob once to learn whether the
+         * phrase is readable at all — false marks the legacy-wallet banner.
+         */
+        private suspend fun refreshPhraseReadability() {
+            val wallet = walletRepository.activeAccount.firstOrNull() ?: run {
+                phraseReadable.value = null
+                return
+            }
+            phraseReadable.value = walletRepository.isPhraseReadable(wallet.id)
         }
 
         /** Creates THE one permanent wallet and shows the phrase once. */
@@ -128,6 +152,7 @@ class WalletViewModel
                 try {
                     val mnemonic = walletRepository.createWalletWithPhrase(name, words)
                     hasWallet.value = true
+                    phraseReadable.value = true
                     freshMnemonic.value = mnemonic
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -150,6 +175,7 @@ class WalletViewModel
                 try {
                     walletRepository.importWallet(name, mnemonic)
                     hasWallet.value = true
+                    phraseReadable.value = true
                     message.value = "Wallet imported" to UiSeverity.Success
                 } catch (e: com.secretarrow.flap.core.FlCoreException) {
                     message.value = (e.message ?: "Import failed") to UiSeverity.Error
@@ -210,6 +236,7 @@ class WalletViewModel
                 try {
                     walletRepository.delete(wallet.id)
                     hasWallet.value = false
+                    phraseReadable.value = null
                     freshMnemonic.value = null
                     revealedMnemonic.value = null
                     message.value = "Wallet deleted" to UiSeverity.Warning

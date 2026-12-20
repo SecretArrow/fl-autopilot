@@ -25,6 +25,8 @@ data class RecoveryReadiness(
     val lastBackupAgeDays: Long?,
     val biometricAvailable: Boolean,
     val phraseWordCount: Int,
+    /** Null when unknown (no wallet / check not run); false = unrecoverable phrase. */
+    val phraseReadable: Boolean?,
     val risks: List<String>,
 )
 
@@ -40,7 +42,10 @@ data class WalletSecurityState(
  * related: state flows, guarded deletion, backup freshness and the recovery
  * readiness check. All destructive actions go through explicit guards —
  * [deleteWalletWithGuard] refuses to run without a VERIFIED backup and an
- * address match, so an accidental tap can never destroy the only seed.
+ * address match, so an accidental tap can never destroy the only seed. The
+ * one exception is a wallet whose phrase is UNREADABLE (legacy v0.1.0
+ * encryption bug): it can never be backed up, so deletion is allowed without
+ * one — refusing would deadlock the user forever.
  */
 @Singleton
 class WalletSecurityCenter
@@ -68,18 +73,23 @@ class WalletSecurityCenter
         /**
          * Deletes the permanent wallet AFTER two guards: the caller must confirm
          * the wallet's exact address ([expectedAddress] — accidental deletion
-         * guard) and must have a VERIFIED backup ([backupVerified]). On success
-         * the wallet is removed via [WalletRepository.delete] and the automation
-         * state is cleared ([AutomationStateDao.clear]) so tasks never reference
-         * a removed wallet.
+         * guard) and must have a VERIFIED backup ([backupVerified]). The backup
+         * guard is waived when the wallet's phrase is unreadable
+         * ([phraseUnreadable] — legacy v0.1.0 encryption bug): such a wallet
+         * can never be backed up, holds nothing recoverable, and delete +
+         * recreate is its ONLY exit, so refusing would deadlock the user
+         * forever. On success the wallet is removed via [WalletRepository.delete]
+         * and the automation state is cleared ([AutomationStateDao.clear]) so
+         * tasks never reference a removed wallet.
          */
         suspend fun deleteWalletWithGuard(
             expectedAddress: String,
             backupVerified: Boolean,
+            phraseUnreadable: Boolean = false,
         ): Result<Unit> =
             withContext(ioDispatcher) {
                 runCatching {
-                    if (!backupVerified) {
+                    if (!backupVerified && !phraseUnreadable) {
                         error("Refusing to delete: create and verify a backup first")
                     }
                     val account =
@@ -104,11 +114,18 @@ class WalletSecurityCenter
                 val freshness = backupManager.backupFreshness()
                 val biometricAvailable = BiometricGate.canAuthenticate(context)
                 val phraseWordCount = account?.mnemonicWordCount ?: 0
+                val phraseReadable =
+                    account?.let { walletRepository.isPhraseReadable(it.id) }
                 val risks = mutableListOf<String>()
                 if (account == null) {
                     risks += "No wallet on this device"
                 }
-                if (account != null && freshness == null) {
+                if (phraseReadable == false) {
+                    risks +=
+                        "Wallet phrase unreadable (legacy encryption bug) — faucet claims, miner " +
+                            "purchases and backups cannot work. Delete this wallet and create a new one"
+                }
+                if (account != null && phraseReadable == true && freshness == null) {
                     risks += "No verified backup — the seed would be lost with this device"
                 }
                 if (account != null && freshness != null && freshness.ageDays > STALE_BACKUP_DAYS) {
@@ -126,6 +143,7 @@ class WalletSecurityCenter
                     lastBackupAgeDays = freshness?.ageDays,
                     biometricAvailable = biometricAvailable,
                     phraseWordCount = phraseWordCount,
+                    phraseReadable = phraseReadable,
                     risks = risks,
                 )
             }

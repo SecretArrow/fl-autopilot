@@ -113,6 +113,13 @@ interface WalletDao {
         didBlob: ByteArray,
     )
 
+    /** Replaces the seed blob of one wallet (legacy → v2 in-place upgrade). */
+    @Query("UPDATE wallet_secret SET seedBlob = :seedBlob WHERE accountId = :id")
+    suspend fun updateSeedBlob(
+        id: String,
+        seedBlob: ByteArray,
+    )
+
     @Query(
         "UPDATE wallet_account SET balanceFreeFlop = :freeFlop, balanceReservedFlop = :reservedFlop, " +
             "balanceNonce = :nonce, balanceUpdatedAt = :updatedAt WHERE id = :id",

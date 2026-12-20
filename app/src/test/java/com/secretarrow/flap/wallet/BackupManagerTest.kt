@@ -114,6 +114,8 @@ class FakeWalletRepository : WalletRepository {
 
     override suspend fun revealMnemonic(id: String): String = seeds[id] ?: error("No recovery phrase stored for this account")
 
+    override suspend fun isPhraseReadable(id: String): Boolean = seeds.containsKey(id)
+
     override suspend fun refreshBalance(id: String): WalletAccount = accountsFlow.value.first { it.id == id }
 
     override suspend fun getAccount(id: String): WalletAccount? = accountsFlow.value.firstOrNull { it.id == id }

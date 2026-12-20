@@ -69,7 +69,8 @@ interface FlCoreBridge {
 /** Uniform failure from the core. */
 class FlCoreException(
     message: String,
-) : Exception(message)
+    cause: Throwable? = null,
+) : Exception(message, cause)
 
 /**
  * Direct client surface for the automation engines (no bridge indirection

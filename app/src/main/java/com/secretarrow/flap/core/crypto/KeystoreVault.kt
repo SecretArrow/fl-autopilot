@@ -32,14 +32,37 @@ import javax.inject.Singleton
  *    where the 48-byte sealed key is `AES/GCM(master, keyIv)` over the raw
  *    32-byte data key (32 bytes key + 16-byte tag).
  *  - v1 (legacy, magic `0x46` `'F'`): key wrapped via the (deprecated) wrap
- *    path. Still readable by [decrypt] when the device Keystore supports it,
- *    so wallets created by older builds keep opening after an update.
+ *    path by v0.1.0 — which never stored the wrap cipher's IV, so those
+ *    blobs are irrecoverable; [decrypt] surfaces them as
+ *    [LegacyVaultBlobException] with actionable guidance instead of a raw
+ *    crypto error.
  */
 interface CryptoVault {
     fun encrypt(plain: ByteArray): ByteArray
 
     fun decrypt(blob: ByteArray): ByteArray
+
+    /**
+     * True when [blob] was written by the legacy v0.1.0 wrap-mode writer
+     * (magic `'F'`). Those blobs may be unreadable — see
+     * [LegacyVaultBlobException] — so callers use this to warn the user
+     * without attempting a decrypt first.
+     */
+    fun isLegacyBlob(blob: ByteArray): Boolean = false
 }
+
+/**
+ * A legacy (`'F'`-magic) vault blob could not be opened.
+ *
+ * Historical context: v0.1.0 sealed the per-blob data key with
+ * `Cipher.WRAP_MODE` but stored the PAYLOAD cipher's IV, never the wrap
+ * cipher's IV, and AndroidKeyStore cannot unwrap without an explicit IV
+ * ("IV required when decrypting"). The wrap IV is therefore lost — blobs
+ * written by v0.1.0 are irrecoverable by any app version. The exception
+ * carries the actionable guidance so UI and engines surface it verbatim
+ * instead of a raw `AEADBadTagException`.
+ */
+class LegacyVaultBlobException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 @Singleton
 class KeystoreVault
@@ -53,6 +76,8 @@ class KeystoreVault
                 MAGIC_V1 -> decryptLegacyWrapped(masterKey(), blob)
                 else -> throw IllegalArgumentException("Unknown vault blob")
             }
+
+        override fun isLegacyBlob(blob: ByteArray): Boolean = blob.firstOrNull() == MAGIC_V1
 
         // ------------------------------------------------------------------
         // v2 format — plain GCM sealing (works on every Keystore)
@@ -98,8 +123,20 @@ class KeystoreVault
         // v1 legacy format — wrapped key (kept only for reading old blobs)
         // ------------------------------------------------------------------
 
-        /** Opens a legacy wrapped blob; a device without wrap support fails honestly. */
-        private fun decryptLegacyWrapped(
+        /**
+         * Opens a legacy wrapped blob.
+         *
+         * The unwrap used to be `init(Cipher.UNWRAP_MODE, master)` WITHOUT an
+         * IV spec — which AndroidKeyStore always rejects for non-encrypting
+         * inits ("IV required when decrypting. Use IvParameterSpec or
+         * AlgorithmParameters to provide it."). It now decrypts the wrapped
+         * key bytes with `DECRYPT_MODE` + the stored IV (the identical GCM
+         * operation, supported by every Keystore): blobs whose wrap IV is the
+         * stored one still open, and everything else fails into
+         * [LegacyVaultBlobException] with actionable guidance instead of a
+         * raw crypto error.
+         */
+        internal fun decryptLegacyWrapped(
             master: SecretKey,
             blob: ByteArray,
         ): ByteArray {
@@ -108,15 +145,24 @@ class KeystoreVault
             val iv = blob.copyOfRange(offset, offset + IV_LEN).also { offset += IV_LEN }
             val wrappedKey = blob.copyOfRange(offset, offset + WRAPPED_KEY_LEN).also { offset += WRAPPED_KEY_LEN }
             val cipherText = blob.copyOfRange(offset, blob.size)
-            val dataKey =
+            val dataKeyBytes =
+                try {
+                    Cipher
+                        .getInstance(TRANSFORMATION)
+                        .apply { init(Cipher.DECRYPT_MODE, master, GCMParameterSpec(TAG_BITS, iv)) }
+                        .doFinal(wrappedKey)
+                } catch (e: Exception) {
+                    throw LegacyVaultBlobException(LEGACY_UNREADABLE_MESSAGE, e)
+                }
+            val dataKey = javax.crypto.spec.SecretKeySpec(dataKeyBytes, "AES")
+            return try {
                 Cipher
                     .getInstance(TRANSFORMATION)
-                    .apply { init(Cipher.UNWRAP_MODE, master) }
-                    .unwrap(wrappedKey, "AES", Cipher.SECRET_KEY) as SecretKey
-            return Cipher
-                .getInstance(TRANSFORMATION)
-                .apply { init(Cipher.DECRYPT_MODE, dataKey, GCMParameterSpec(TAG_BITS, iv)) }
-                .doFinal(cipherText)
+                    .apply { init(Cipher.DECRYPT_MODE, dataKey, GCMParameterSpec(TAG_BITS, iv)) }
+                    .doFinal(cipherText)
+            } catch (e: Exception) {
+                throw LegacyVaultBlobException(LEGACY_UNREADABLE_MESSAGE, e)
+            }
         }
 
         /**
@@ -159,5 +205,14 @@ class KeystoreVault
             private const val SEALED_KEY_LEN = 48 // 32-byte AES-256 key + 16-byte GCM tag
             private const val WRAPPED_KEY_LEN = 48
             private const val TAG_BITS = 128
+
+            /** Shared, actionable failure text for every dead legacy blob. */
+            internal const val LEGACY_UNREADABLE_MESSAGE =
+                "This wallet's recovery phrase cannot be decrypted: it was stored by an obsolete app " +
+                "build (v0.1.0) whose encryption format is irrecoverably incomplete, so no app version " +
+                "can read it again. Your on-chain funds are NOT affected — the address and balances " +
+                "still work — but signing (faucet claim, miner purchase) and backups are impossible " +
+                "with this wallet. To keep automating: delete this wallet (Danger zone on the Wallet " +
+                "page or Security Center) and create or import a new one."
         }
     }

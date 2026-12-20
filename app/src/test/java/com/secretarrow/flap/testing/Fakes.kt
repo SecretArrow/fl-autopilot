@@ -253,6 +253,12 @@ class FakeWalletRepository : WalletRepository {
         return seeds[id] ?: throw FlCoreException("no seed for $id")
     }
 
+    /** Presettable readability (default: every seed is readable). */
+    var phraseReadable: Boolean = true
+
+    override suspend fun isPhraseReadable(id: String): Boolean =
+        if (seeds.containsKey(id)) phraseReadable else false
+
     override suspend fun refreshBalance(id: String): WalletAccount {
         val account = accountsFlow.value.firstOrNull { it.id == id } ?: throw FlCoreException("no wallet $id")
         // Tests can preset the balance the chain reports (defaults to 10 free).

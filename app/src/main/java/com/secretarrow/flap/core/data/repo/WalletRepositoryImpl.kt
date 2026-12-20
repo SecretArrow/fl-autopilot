@@ -8,6 +8,7 @@ import androidx.room.withTransaction
 import com.secretarrow.flap.core.FlCoreBridge
 import com.secretarrow.flap.core.FlCoreException
 import com.secretarrow.flap.core.crypto.CryptoVault
+import com.secretarrow.flap.core.crypto.LegacyVaultBlobException
 import com.secretarrow.flap.core.crypto.WalletKeys
 import com.secretarrow.flap.core.data.db.ActivityEventDao
 import com.secretarrow.flap.core.data.db.ActivityEventEntity
@@ -152,7 +153,47 @@ class WalletRepositoryImpl
                 val secret =
                     walletDao.getSecret(id)
                         ?: throw FlCoreException("No recovery phrase stored for this account")
-                String(vault.decrypt(secret.seedBlob), Charsets.UTF_8)
+                try {
+                    String(vault.decrypt(secret.seedBlob), Charsets.UTF_8)
+                } catch (e: LegacyVaultBlobException) {
+                    // Dead v0.1.0 blob: surface the actionable guidance, never
+                    // the raw crypto error (the historical "IV required when
+                    // decrypting" dialog).
+                    throw FlCoreException(e.message ?: LEGACY_WALLET_GUIDANCE)
+                } catch (e: Exception) {
+                    throw FlCoreException(
+                        "The recovery phrase could not be decrypted (${e.javaClass.simpleName}). " +
+                            "If this device was restored from a backup or its screen lock was removed, " +
+                            "the encryption key may have been reset. If a verified backup exists, " +
+                            "restore it; otherwise delete this wallet and create or import a new one.",
+                        e,
+                    )
+                }
+            }
+
+        /**
+         * Checks the seed blob by actually decrypting it: legacy v0.1.0 blobs
+         * that still open are upgraded in place to the current v2 format (so
+         * the legacy path is never taken again), and everything that fails to
+         * open reports the wallet as unreadable — the UI shows the legacy
+         * guidance banner and the Security Center allows guarded deletion
+         * without a backup (nothing recoverable to back up).
+         */
+        override suspend fun isPhraseReadable(id: String): Boolean =
+            withContext(ioDispatcher) {
+                val secret = walletDao.getSecret(id) ?: return@withContext false
+                val plain =
+                    try {
+                        vault.decrypt(secret.seedBlob)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        return@withContext false
+                    }
+                if (vault.isLegacyBlob(secret.seedBlob)) {
+                    runCatching { walletDao.updateSeedBlob(id, vault.encrypt(plain)) }
+                }
+                true
             }
 
         override suspend fun refreshBalance(id: String): WalletAccount {
@@ -257,6 +298,13 @@ class WalletRepositoryImpl
 
         companion object {
             private val KEY_ACTIVE_ID = stringPreferencesKey("wallet_active_id")
+
+            /** Guidance shown when a wallet's phrase is unrecoverable. */
+            internal const val LEGACY_WALLET_GUIDANCE =
+                "This wallet's recovery phrase cannot be decrypted: it was stored by an obsolete app " +
+                "build (v0.1.0) whose encryption format is irrecoverably incomplete. Your on-chain " +
+                "funds are NOT affected, but signing and backups are impossible with this wallet. " +
+                "Delete it in the Danger zone below, then create or import a new wallet."
         }
     }
 

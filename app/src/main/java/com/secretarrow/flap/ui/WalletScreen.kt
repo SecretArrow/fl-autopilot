@@ -289,6 +289,19 @@ private fun WalletMain(
             }
         }
 
+        if (state.phraseReadable == false) {
+            item {
+                InlineBanner(
+                    text = "Recovery phrase unreadable (legacy encryption bug). This wallet was created by " +
+                        "app v0.1.0, whose encryption format is irrecoverably incomplete — no app version can " +
+                        "decrypt its phrase, so faucet claims, miner purchases and backups cannot work. Your " +
+                        "on-chain funds are NOT affected (address and balances still work). To keep automating: " +
+                        "delete this wallet in the Danger zone below, then create or import a new one.",
+                    severity = BannerSeverity.Error,
+                )
+            }
+        }
+
         if (wallet == null) {
             item { LoadingState(label = "Loading wallet…") }
         } else {
@@ -370,7 +383,11 @@ private fun WalletMain(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FlButton(text = "Create backup", onClick = { showBackup = true })
+                        FlButton(
+                            text = if (state.phraseReadable == false) "Create backup (unavailable)" else "Create backup",
+                            onClick = { showBackup = true },
+                            enabled = state.phraseReadable != false,
+                        )
                         if (state.backups.isNotEmpty()) {
                             FlOutlinedButton(text = "Prune old", onClick = onPruneBackups)
                         }
@@ -404,8 +421,15 @@ private fun WalletMain(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "Deleting the wallet removes the seed phrase, history and all automation data for it. " +
-                            "Export a backup first — this cannot be undone.",
+                        if (state.phraseReadable == false) {
+                            "This wallet's phrase cannot be decrypted, so it cannot be backed up — there is " +
+                                "nothing recoverable to lose. Deleting it is safe (on-chain funds are unaffected; " +
+                                "this wallet has no spendable balance without its phrase) and is the only way " +
+                                "forward. Afterwards, create or import a new wallet."
+                        } else {
+                            "Deleting the wallet removes the seed phrase, history and all automation data for it. " +
+                                "Export a backup first — this cannot be undone."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
