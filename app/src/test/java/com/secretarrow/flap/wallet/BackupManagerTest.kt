@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.secretarrow.flap.core.crypto.CryptoVault
+import com.secretarrow.flap.core.crypto.LegacyVaultBlobException
 import com.secretarrow.flap.core.crypto.WalletKeys
 import com.secretarrow.flap.core.data.db.AutomationStateDao
 import com.secretarrow.flap.core.data.db.AutomationStateEntity
@@ -34,7 +35,8 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 // ---------------------------------------------------------------------------
-// In-memory fakes (FakeCryptoVault pattern from app/src/test/.../testing/Fakes.kt)
+// In-memory fakes — SHARED with WalletSecurityCenterTest (same package, so
+// these are the only declarations; FakeCryptoVault pattern from testing/Fakes.kt)
 // ---------------------------------------------------------------------------
 
 /** Deterministic AES-GCM vault — same blob contract as KeystoreVault, no Keystore. */
@@ -74,6 +76,9 @@ class FakeWalletRepository : WalletRepository {
     val deleteCalls = mutableListOf<String>()
     var nextIndex = 0
 
+    /** When true, reveal/isPhraseReadable behave like the legacy v0.1.0 dead blob. */
+    var unreadable: Boolean? = null
+
     override val accounts: Flow<List<WalletAccount>> = accountsFlow
 
     override val activeAccount: Flow<WalletAccount?> =
@@ -112,9 +117,12 @@ class FakeWalletRepository : WalletRepository {
 
     override suspend fun walletCount(): Int = accountsFlow.value.size
 
-    override suspend fun revealMnemonic(id: String): String = seeds[id] ?: error("No recovery phrase stored for this account")
+    override suspend fun revealMnemonic(id: String): String {
+        if (unreadable == true) throw LegacyVaultBlobException("cannot be decrypted")
+        return seeds[id] ?: error("No recovery phrase stored for this account")
+    }
 
-    override suspend fun isPhraseReadable(id: String): Boolean = seeds.containsKey(id)
+    override suspend fun isPhraseReadable(id: String): Boolean = unreadable ?: seeds.containsKey(id)
 
     override suspend fun refreshBalance(id: String): WalletAccount = accountsFlow.value.first { it.id == id }
 
@@ -158,6 +166,7 @@ class FakeBackupRegistryDao : BackupRegistryDao {
 /** In-memory AutomationStateDao (only clear() is exercised). */
 class FakeAutomationStateDao : AutomationStateDao {
     val rows = MutableStateFlow<List<AutomationStateEntity>>(emptyList())
+    var clearCalls = 0
 
     override fun observeAll(): Flow<List<AutomationStateEntity>> = rows
 
@@ -168,6 +177,7 @@ class FakeAutomationStateDao : AutomationStateDao {
     }
 
     override suspend fun clear() {
+        clearCalls++
         rows.value = emptyList()
     }
 }

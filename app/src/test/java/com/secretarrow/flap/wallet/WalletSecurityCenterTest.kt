@@ -3,24 +3,10 @@ package com.secretarrow.flap.wallet
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.secretarrow.flap.core.crypto.CryptoVault
-import com.secretarrow.flap.core.crypto.LegacyVaultBlobException
-import com.secretarrow.flap.core.data.db.AutomationStateDao
 import com.secretarrow.flap.core.data.db.AutomationStateEntity
-import com.secretarrow.flap.core.data.db.BackupRegistryDao
-import com.secretarrow.flap.core.data.db.BackupRegistryEntity
-import com.secretarrow.flap.core.data.model.WalletAccount
-import com.secretarrow.flap.core.data.repo.WalletRepository
 import com.secretarrow.flap.testing.TEST_MNEMONIC_12
-import java.security.MessageDigest
-import javax.crypto.Cipher
-import javax.crypto.spec.GCMParameterSpec
-import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,151 +17,9 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 // ---------------------------------------------------------------------------
-// In-memory fakes (same pattern as BackupManagerTest / testing/Fakes.kt)
-// ---------------------------------------------------------------------------
-
-/** Deterministic AES-GCM vault — same blob contract as KeystoreVault, no Keystore. */
-class FakeCryptoVault : CryptoVault {
-    private val key =
-        SecretKeySpec(
-            MessageDigest.getInstance("SHA-256").digest("fl-sc-test-vault-key".toByteArray(Charsets.UTF_8)),
-            "AES",
-        )
-
-    override fun encrypt(plain: ByteArray): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        return byteArrayOf(MAGIC) + cipher.iv + cipher.doFinal(plain)
-    }
-
-    override fun decrypt(blob: ByteArray): ByteArray {
-        check(blob.firstOrNull() == MAGIC) { "Unknown vault blob" }
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, blob.copyOfRange(1, IV_LEN + 1)))
-        return cipher.doFinal(blob.copyOfRange(IV_LEN + 1, blob.size))
-    }
-
-    private companion object {
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val MAGIC: Byte = 0x46
-        const val IV_LEN = 12
-    }
-}
-
-/**
- * In-memory [WalletRepository] whose [isPhraseReadable] is presettable, so the
- * unreadable (legacy v0.1.0 encryption bug) wallet behaviour can be exercised.
- */
-class FakeWalletRepository : WalletRepository {
-    val accountsFlow = MutableStateFlow<List<WalletAccount>>(emptyList())
-    val activeIdFlow = MutableStateFlow<String?>(null)
-    val seeds = mutableMapOf<String, String>()
-
-    /** When null (default), readability is derived from seed presence. */
-    var unreadable: Boolean? = null
-
-    override val accounts: Flow<List<WalletAccount>> = accountsFlow
-
-    override val activeAccount: Flow<WalletAccount?> =
-        combine(accountsFlow, activeIdFlow) { list, activeId -> list.firstOrNull { it.id == activeId } ?: list.firstOrNull() }
-
-    override suspend fun createWallet(
-        name: String,
-        words: Int,
-    ): WalletAccount = addAccount(name)
-
-    override suspend fun importWallet(
-        name: String,
-        mnemonic: String,
-    ): WalletAccount = addAccount(name, mnemonic)
-
-    override suspend fun setActive(id: String) {
-        activeIdFlow.value = id
-    }
-
-    override suspend fun delete(id: String) {
-        accountsFlow.value = accountsFlow.value.filterNot { it.id == id }
-        seeds.remove(id)
-        if (activeIdFlow.value == id) activeIdFlow.value = null
-    }
-
-    override suspend fun rename(
-        id: String,
-        name: String,
-    ) {
-        accountsFlow.value = accountsFlow.value.map { if (it.id == id) it.copy(name = name) else it }
-    }
-
-    override suspend fun walletCount(): Int = accountsFlow.value.size
-
-    override suspend fun revealMnemonic(id: String): String {
-        if (unreadable == true) throw LegacyVaultBlobException("cannot be decrypted")
-        return seeds[id] ?: error("No recovery phrase stored for this account")
-    }
-
-    override suspend fun isPhraseReadable(id: String): Boolean = unreadable ?: seeds.containsKey(id)
-
-    override suspend fun refreshBalance(id: String): WalletAccount = accountsFlow.value.first { it.id == id }
-
-    override suspend fun getAccount(id: String): WalletAccount? = accountsFlow.value.firstOrNull { it.id == id }
-
-    private fun addAccount(
-        name: String,
-        mnemonic: String = TEST_MNEMONIC_12,
-    ): WalletAccount {
-        val account =
-            WalletAccount(
-                id = "account-${accountsFlow.value.size}",
-                name = name.ifBlank { "Autopilot Wallet" },
-                address =
-                    com.secretarrow.flap.core.crypto.WalletKeys
-                        .importWallet(mnemonic)
-                        .address,
-                publicKeyHex = "",
-                createdAt = 0L,
-                mnemonicWordCount = mnemonic.trim().split("\\s+".toRegex()).size,
-            )
-        accountsFlow.value = accountsFlow.value + account
-        seeds[account.id] = mnemonic
-        activeIdFlow.value = account.id
-        return account
-    }
-}
-
-class FakeBackupRegistryDao : BackupRegistryDao {
-    val rows = MutableStateFlow<List<BackupRegistryEntity>>(emptyList())
-
-    override fun observeAll(): Flow<List<BackupRegistryEntity>> = rows
-
-    override suspend fun insert(entry: BackupRegistryEntity): Long {
-        val id = (rows.value.maxOfOrNull { it.id } ?: 0L) + 1L
-        rows.value = rows.value + entry.copy(id = id)
-        return id
-    }
-
-    override suspend fun latest(): BackupRegistryEntity? = rows.value.maxByOrNull { it.createdAtEpochMs }
-}
-
-class FakeAutomationStateDao : AutomationStateDao {
-    val rows = MutableStateFlow<List<AutomationStateEntity>>(emptyList())
-    var clearCalls = 0
-
-    override fun observeAll(): Flow<List<AutomationStateEntity>> = rows
-
-    override suspend fun get(taskId: String): AutomationStateEntity? = rows.value.firstOrNull { it.taskId == taskId }
-
-    override suspend fun upsert(entity: AutomationStateEntity) {
-        rows.value = rows.value.filterNot { it.taskId == entity.taskId } + entity
-    }
-
-    override suspend fun clear() {
-        clearCalls++
-        rows.value = emptyList()
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Tests
+// Tests — the in-memory fakes (FakeCryptoVault, FakeWalletRepository,
+// FakeBackupRegistryDao, FakeAutomationStateDao) live in BackupManagerTest.kt;
+// same package, shared by both suites.
 // ---------------------------------------------------------------------------
 
 /**
