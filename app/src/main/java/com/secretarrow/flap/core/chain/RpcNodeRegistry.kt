@@ -59,6 +59,9 @@ class RpcNodeRegistry
         /** Last known health per endpoint (absent = never probed). */
         private val healthMap = ConcurrentHashMap<String, NodeHealth>()
 
+        /** Consecutive PROBE failures per endpoint — a single blip must not flap the dashboard. */
+        private val probeFailures = ConcurrentHashMap<String, Int>()
+
         /** The auto-selected endpoint (lowest-latency healthy node of the last refresh). */
         @Volatile
         private var bestUrl: String? = null
@@ -137,6 +140,7 @@ class RpcNodeRegistry
             latencyMs: Long,
         ) {
             val normalized = normalizeEndpoint(url) ?: return
+            probeFailures[normalized] = 0
             healthMap[normalized] = NodeHealth(url = normalized, online = true, latencyMs = latencyMs, lastCheckedEpochMs = clock())
         }
 
@@ -144,6 +148,13 @@ class RpcNodeRegistry
          * Probes EVERY candidate in parallel (system_chain + genesis hash
          * verification + latency), updates the health map and auto-selects
          * the fastest healthy node. Returns the fresh snapshot.
+         *
+         * FLAP SMOOTHING: one failed probe no longer flips a previously
+         * healthy node to offline — the dashboard dot would blink red for a
+         * full 10 s interval on any transient timeout. A node goes offline
+         * only after [OFFLINE_AFTER_PROBE_FAILURES] consecutive failed
+         * probes; the first failure keeps it online with a "transient"
+         * detail so the UI can show "degraded, retrying" instead.
          */
         suspend fun refresh(): List<NodeHealth> =
             withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -172,6 +183,7 @@ class RpcNodeRegistry
                 val genesis = rpc.genesisHash()
                 val latencyMs = (System.nanoTime() - started) / 1_000_000L
                 val genesisOk = genesis.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)
+                if (genesisOk) probeFailures[url] = 0
                 NodeHealth(
                     url = url,
                     online = genesisOk,
@@ -180,13 +192,31 @@ class RpcNodeRegistry
                     detail = if (genesisOk) null else "genesis mismatch — wrong network?",
                 )
             } catch (e: java.io.IOException) {
-                NodeHealth(url = url, online = false, lastCheckedEpochMs = clock(), detail = e.message ?: "unreachable")
+                val failures = (probeFailures[url] ?: 0) + 1
+                probeFailures[url] = failures
+                val wasOnline = healthMap[url]?.online == true
+                val smoothed = wasOnline && failures < OFFLINE_AFTER_PROBE_FAILURES
+                NodeHealth(
+                    url = url,
+                    online = smoothed,
+                    latencyMs = healthMap[url]?.latencyMs?.takeIf { smoothed },
+                    lastCheckedEpochMs = clock(),
+                    detail =
+                        if (smoothed) {
+                            "transient failure $failures/$OFFLINE_AFTER_PROBE_FAILURES — retrying in seconds"
+                        } else {
+                            e.message ?: "unreachable"
+                        },
+                )
             }
         }
 
         companion object {
             /** Verified built-in FLOP testnet RPC endpoints. */
             val BUILT_IN: List<String> = listOf(FlConstants.FLOP_RPC)
+
+            /** Consecutive failed probes before a previously healthy node is called offline. */
+            const val OFFLINE_AFTER_PROBE_FAILURES = 2
 
             /**
              * Parses user endpoint input (comma / semicolon / newline /

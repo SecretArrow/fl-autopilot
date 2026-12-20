@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.secretarrow.flap.automation.model.EndpointHealth
 import com.secretarrow.flap.automation.model.NetworkHealth
 import com.secretarrow.flap.core.designsystem.AddressChip
 import com.secretarrow.flap.core.designsystem.BannerSeverity
@@ -73,7 +73,6 @@ fun DashboardScreen(
     onOpenFaucet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showStopConfirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     if (state.loading) {
@@ -105,7 +104,7 @@ fun DashboardScreen(
             }
         }
 
-        item { ServiceCard(state, onStart, onPause, onResume, onStop = { showStopConfirm = true }) }
+        item { ServiceCard(state, onStart, onPause, onResume, onStop) }
 
         if (!state.batteryExempt) {
             item { KeepAliveCard(onDisableOptimization = { requestBatteryExemption(context) }) }
@@ -188,31 +187,13 @@ fun DashboardScreen(
         }
         item { Spacer(Modifier.height(72.dp)) }
     }
-
-    if (showStopConfirm) {
-        AlertDialog(
-            onDismissRequest = { showStopConfirm = false },
-            title = { Text("Stop automation?") },
-            text = {
-                Text(
-                    "This stops the autopilot service and turns the scheduler master switch off. " +
-                        "No task will run until you start it again.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showStopConfirm = false
-                    onStop()
-                }) { Text("Stop") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showStopConfirm = false }) { Text("Cancel") }
-            },
-        )
-    }
 }
 
-/** Service state card with start/pause/resume/stop. */
+/**
+ * Service state card with start/pause/resume/stop. Stop is a TWO-TAP INLINE
+ * confirmation (no popup): the first tap arms a red strip explaining exactly
+ * what stops; the second tap confirms. Everything stays visible in place.
+ */
 @Composable
 private fun ServiceCard(
     state: DashboardUiState,
@@ -224,6 +205,7 @@ private fun ServiceCard(
     val running = state.serviceState == AutopilotService.State.RUNNING
     val paused = state.serviceState == AutopilotService.State.PAUSED
     val warningColor = com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.warning
+    var stopArmed by remember { mutableStateOf(false) }
     Column(
         modifier =
             Modifier
@@ -286,8 +268,21 @@ private fun ServiceCard(
         if (running || paused) {
             FlOutlinedButton(
                 text = "Stop",
-                onClick = onStop,
+                onClick = { stopArmed = !stopArmed },
                 modifier = Modifier.align(Alignment.End),
+            )
+        }
+        if (stopArmed && (running || paused)) {
+            com.secretarrow.flap.ui.InlineConfirmStrip(
+                message =
+                    "Stopping halts the autopilot service and the scheduler master switch — " +
+                        "no task runs until you start it again.",
+                confirmLabel = "Confirm stop",
+                onConfirm = {
+                    stopArmed = false
+                    onStop()
+                },
+                onDismiss = { stopArmed = false },
             )
         }
         if (!state.masterEnabled) {
@@ -432,7 +427,12 @@ private fun BalanceValue(
     }
 }
 
-/** RPC / faucet / flopmesh online dots. */
+/**
+ * RPC / faucet / flopmesh online strip. Every line carries real evidence —
+ * latency, the auto-selected node, or WHY an endpoint is degraded/offline —
+ * plus the age of the last probe, so "rpc off" always comes with actionable
+ * context instead of a bare label.
+ */
 @Composable
 fun NetworkStrip(health: NetworkHealth) {
     Column(
@@ -444,13 +444,24 @@ fun NetworkStrip(health: NetworkHealth) {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Dot("RPC node", health.rpcOnline)
-        Dot("Faucet", health.faucetOnline)
-        Dot("FlopMesh indexer", health.flopmeshOnline)
+        val rpc = health.endpoints.firstOrNull { it.endpoint == "rpc" }
+        val faucet = health.endpoints.firstOrNull { it.endpoint == "faucet" }
+        val mesh = health.endpoints.firstOrNull { it.endpoint == "flopmesh" }
+        EndpointLine("RPC node", health.rpcOnline, rpc)
+        EndpointLine("Faucet", health.faucetOnline, faucet)
+        EndpointLine("FlopMesh indexer", health.flopmeshOnline, mesh)
         health.headBlock?.let { head ->
             Text(
                 "head block #$head",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (health.checkedAtEpochMs > 0) {
+            Text(
+                "last probe ${UiFormatting.formatAge(health.checkedAtEpochMs, System.currentTimeMillis())} ago" +
+                    " — re-probes every 10 s and fails over automatically",
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -463,7 +474,8 @@ fun NetworkStrip(health: NetworkHealth) {
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    "All endpoints unreachable — automation defers signing.",
+                    "All endpoints unreachable — automation defers signing and retries automatically. " +
+                        "Check the device's internet connection.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -472,32 +484,62 @@ fun NetworkStrip(health: NetworkHealth) {
     }
 }
 
+/** One endpoint line: dot, label, status word, latency + evidence detail. */
 @Composable
-private fun Dot(
+private fun EndpointLine(
     label: String,
     online: Boolean,
+    endpoint: EndpointHealth?,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(
-            modifier =
-                Modifier
-                    .size(8.dp)
-                    .background(
-                        if (online) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-                        CircleShape,
-                    ),
-        )
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            if (online) "online" else "offline",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (online) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.error,
-        )
+    val degraded = online && endpoint?.detail?.startsWith("transient") == true
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(8.dp)
+                        .background(
+                            when {
+                                online && !degraded -> MaterialTheme.colorScheme.tertiary
+                                online -> com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.warning
+                                else -> MaterialTheme.colorScheme.error
+                            },
+                            CircleShape,
+                        ),
+            )
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                when {
+                    degraded -> "degraded"
+                    online -> "online"
+                    else -> "offline"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color =
+                    when {
+                        degraded -> com.secretarrow.flap.core.designsystem.LocalFlExtraColors.current.warning
+                        online -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.error
+                    },
+            )
+        }
+        endpoint?.let { ep ->
+            val latency = ep.latencyMs?.let { " · ${it}ms" } ?: ""
+            val detail = ep.detail?.let { " · $it" } ?: ""
+            if (latency.isNotEmpty() || detail.isNotEmpty()) {
+                Text(
+                    "$latency$detail",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 16.dp),
+                )
+            }
+        }
     }
 }
 

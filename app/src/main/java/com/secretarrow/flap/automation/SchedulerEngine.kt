@@ -66,11 +66,16 @@ class SchedulerEngine
                         .filter { id ->
                             val cfg = configs[id] ?: return@filter false
                             val st = states[id]
+                            // An AUTO-PAUSED task is not dead: it keeps a
+                            // scheduled SELF-RETRY PROBE (applyOutcome sets
+                            // nextRun when pausing), so a task that failed
+                            // repeatedly resumes itself on the next success
+                            // instead of waiting for a manual Resume forever.
                             cfg.enabled &&
                                 !cfg.paused &&
                                 cfg.mode == TaskMode.AUTO &&
-                                st?.autoPaused != true &&
                                 st?.running != true &&
+                                (st?.autoPaused != true || st.nextRunAtEpochMs?.let { t >= it } == true) &&
                                 startGatePassed(cfg, st, t)
                         }.map { id ->
                             val cfg = configs[id] ?: error("unreachable")
@@ -87,10 +92,10 @@ class SchedulerEngine
                     if (!startGatePassed((configs[id] ?: continue), configStore.states.first()[id], t)) continue
                     val daily = dailyCheck(configs[id] ?: continue, configStore.states.first()[id], t)
                     if (daily != null) {
-                        recordSkip(id, daily, t)
+                        recordSkip(id, configs.getValue(id), daily, t)
                         continue
                     }
-                    executeTask(id, address, manual = false, now = now)
+                    executeTask(id, configs.getValue(id), address, manual = false, now = now)
                     executed += id
                 }
                 executed
@@ -105,12 +110,13 @@ class SchedulerEngine
             now: () -> Long = System::currentTimeMillis,
         ): TaskOutcome =
             withContext(ioDispatcher) {
-                val configs = configStore.configs.first()
-                val cfg = configs[taskId] ?: return@withContext TaskOutcome.Error("no config", terminal = true)
+                val cfg =
+                    configStore.configs.first()[taskId]
+                        ?: return@withContext TaskOutcome.Error("no config", terminal = true)
                 if (!cfg.enabled) return@withContext TaskOutcome.Skipped("task disabled")
                 if (cfg.paused) return@withContext TaskOutcome.Skipped("task paused")
                 val address = walletRepository.activeAccount.first()?.address
-                executeTask(taskId, address, manual = true, now = now)
+                executeTask(taskId, cfg, address, manual = true, now = now)
             }
 
         /** Resumes an auto-paused task (clears failure counters and the auto-pause flag). */
@@ -178,6 +184,7 @@ class SchedulerEngine
 
         private suspend fun executeTask(
             taskId: TaskId,
+            cfg: TaskConfig,
             address: String?,
             manual: Boolean,
             now: () -> Long,
@@ -202,7 +209,7 @@ class SchedulerEngine
                         }
                     val t1 = now()
                     configStore.updateState(taskId) { st ->
-                        applyOutcome(taskId, st, outcome, t1)
+                        applyOutcome(taskId, st, outcome, t1, cfg)
                     }
                     outcome
                 }
@@ -234,6 +241,7 @@ class SchedulerEngine
             state: TaskRuntime,
             outcome: TaskOutcome,
             t: Long,
+            cfg: TaskConfig = AutomationDefaults.config(taskId),
         ): TaskRuntime {
             val windowStart = state.dayWindowStartEpochMs?.takeIf { t - it < DAY_MS } ?: t
             val dayOps =
@@ -258,17 +266,27 @@ class SchedulerEngine
                     base.copy(
                         consecutiveFailures = 0,
                         autoPaused = false,
-                        nextRunAtEpochMs = t + effectiveInterval(currentConfig(taskId)),
+                        nextRunAtEpochMs = t + effectiveInterval(cfg),
                     )
                 is TaskOutcome.Skipped ->
                     base.copy(
-                        nextRunAtEpochMs = t + effectiveInterval(currentConfig(taskId)),
+                        nextRunAtEpochMs = t + effectiveInterval(cfg),
                     )
                 is TaskOutcome.Error -> {
                     val failures = state.consecutiveFailures + 1
-                    val cfg = currentConfig(taskId)
                     if (outcome.terminal || failures > cfg.maxRetries) {
-                        base.copy(consecutiveFailures = failures, autoPaused = true, nextRunAtEpochMs = null)
+                        // AUTO-PAUSE IS SELF-HEALING: the task keeps a
+                        // scheduled probe (60 s, doubling, 15 min cap) so it
+                        // retries by itself and resumes on the next success —
+                        // a flaky night of connectivity can no longer leave
+                        // e.g. NETWORK_CHECK paused forever with the RPC dot
+                        // stuck red. Terminal errors probe on a slower clock
+                        // (they are config bugs that a future build may fix).
+                        base.copy(
+                            consecutiveFailures = failures,
+                            autoPaused = true,
+                            nextRunAtEpochMs = t + autoPauseProbeBackoff(failures, cfg.maxRetries.toLong()),
+                        )
                     } else {
                         val backoff =
                             if (cfg.exponentialBackoff) {
@@ -285,10 +303,18 @@ class SchedulerEngine
             }
         }
 
-        private fun currentConfig(taskId: TaskId): TaskConfig = AutomationDefaults.config(taskId)
+        /** Probe cadence while auto-paused: 60 s after pausing, doubling per failed probe, 15 min cap. */
+        internal fun autoPauseProbeBackoff(
+            failures: Long,
+            maxRetries: Long,
+        ): Long {
+            val failedProbes = (failures - maxRetries).coerceAtLeast(1)
+            return (AUTO_PAUSE_PROBE_BASE_MS shl (failedProbes - 1).coerceAtMost(8)).coerceAtMost(AUTO_PAUSE_PROBE_CAP_MS)
+        }
 
         private suspend fun recordSkip(
             taskId: TaskId,
+            cfg: TaskConfig,
             reason: String,
             t: Long,
         ) {
@@ -296,7 +322,7 @@ class SchedulerEngine
                 st.copy(
                     lastResult = "skipped: $reason",
                     lastResultOk = null,
-                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + effectiveInterval(currentConfig(taskId))),
+                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + effectiveInterval(cfg)),
                 )
             }
             logDao.insert(
@@ -311,7 +337,7 @@ class SchedulerEngine
                     category = NotifCategory.AUTOMATION,
                     id = NotifIds.eventId(NotifCategory.AUTOMATION, 1),
                     title = "Automation paused: ${taskId.title}",
-                    text = "Repeated failures — open the Scheduler Monitor to resume manually.",
+                    text = "Retrying automatically (60 s, then slower). It resumes itself on the next success.",
                     deeplink = NotifDeeplinks.DASHBOARD,
                 )
             }
@@ -327,5 +353,9 @@ class SchedulerEngine
         private companion object {
             const val DAY_MS = 24 * 3600 * 1000L
             const val RETRY_CAP_MS = 3600 * 1000L
+
+            /** Self-retry probe cadence while auto-paused. */
+            const val AUTO_PAUSE_PROBE_BASE_MS = 60_000L
+            const val AUTO_PAUSE_PROBE_CAP_MS = 900_000L
         }
     }

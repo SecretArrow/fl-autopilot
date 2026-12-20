@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -341,7 +340,29 @@ private fun WalletMain(
                         Value("Nonce", wallet.balance?.nonce?.toString() ?: "—")
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FlOutlinedButton(text = "Rename", onClick = { showRename = true })
+                        FlOutlinedButton(text = "Rename", onClick = { showRename = !showRename })
+                    }
+                    if (showRename && wallet != null) {
+                        var newName by remember { mutableStateOf(wallet.name) }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = newName,
+                                onValueChange = { newName = it },
+                                singleLine = true,
+                                label = { Text("New name") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        showRename = false
+                                        onRename(newName.trim())
+                                    },
+                                    enabled = newName.isNotBlank(),
+                                ) { Text("Rename") }
+                                TextButton(onClick = { showRename = false }) { Text("Cancel") }
+                            }
+                        }
                     }
                 }
             }
@@ -386,11 +407,39 @@ private fun WalletMain(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FlButton(
                             text = if (state.phraseReadable == false) "Create backup (unavailable)" else "Create backup",
-                            onClick = { showBackup = true },
+                            onClick = { showBackup = !showBackup },
                             enabled = state.phraseReadable != false,
                         )
                         if (state.backups.isNotEmpty()) {
                             FlOutlinedButton(text = "Prune old", onClick = onPruneBackups)
+                        }
+                    }
+                    if (showBackup) {
+                        var passphrase by remember { mutableStateOf("") }
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Choose a strong passphrase. It encrypts the backup file (AES-256-GCM) — " +
+                                    "without it the file cannot be opened.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = passphrase,
+                                onValueChange = { passphrase = it },
+                                singleLine = true,
+                                label = { Text("Passphrase") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        showBackup = false
+                                        onCreateBackup(passphrase)
+                                    },
+                                    enabled = passphrase.length >= 4,
+                                ) { Text("Seal backup") }
+                                TextButton(onClick = { showBackup = false }) { Text("Cancel") }
+                            }
                         }
                     }
                     state.backups.take(5).forEach { b ->
@@ -435,95 +484,45 @@ private fun WalletMain(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     FlOutlinedButton(text = "Delete wallet", onClick = {
-                        showDelete = true
+                        showDelete = !showDelete
                         deleteText = ""
                     })
+                    if (showDelete) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                "Type DELETE to confirm. This wipes the encrypted seed phrase from this device.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            OutlinedTextField(
+                                value = deleteText,
+                                onValueChange = { deleteText = it },
+                                singleLine = true,
+                                label = { Text("Type DELETE") },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        showDelete = false
+                                        deleteText = ""
+                                        onDeleteWallet()
+                                    },
+                                    enabled = deleteText == "DELETE",
+                                ) { Text("Delete forever", color = MaterialTheme.colorScheme.error) }
+                                TextButton(
+                                    onClick = {
+                                        showDelete = false
+                                        deleteText = ""
+                                    },
+                                ) { Text("Cancel") }
+                            }
+                        }
+                    }
                 }
             }
         }
         item { Spacer(Modifier.height(72.dp)) }
-    }
-
-    if (showRename && wallet != null) {
-        var newName by remember { mutableStateOf(wallet.name) }
-        AlertDialog(
-            onDismissRequest = { showRename = false },
-            title = { Text("Rename wallet") },
-            text = {
-                OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text("Name") })
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showRename = false
-                    onRename(newName.trim())
-                }) { Text("Rename") }
-            },
-            dismissButton = { TextButton(onClick = { showRename = false }) { Text("Cancel") } },
-        )
-    }
-    if (showBackup) {
-        var passphrase by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showBackup = false },
-            title = { Text("Create encrypted backup") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a strong passphrase. It encrypts the backup file (AES-256-GCM) — without it the file cannot be opened.")
-                    OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = { passphrase = it },
-                        singleLine = true,
-                        label = { Text("Passphrase") },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showBackup = false
-                        onCreateBackup(passphrase)
-                    },
-                    enabled = passphrase.length >= 4,
-                ) { Text("Seal backup") }
-            },
-            dismissButton = { TextButton(onClick = { showBackup = false }) { Text("Cancel") } },
-        )
-    }
-    if (showDelete) {
-        AlertDialog(
-            onDismissRequest = {
-                showDelete = false
-                deleteText = ""
-            },
-            title = { Text("Delete wallet?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Type DELETE to confirm. This wipes the encrypted seed phrase from this device.")
-                    OutlinedTextField(
-                        value = deleteText,
-                        onValueChange = { deleteText = it },
-                        singleLine = true,
-                        label = { Text("Type DELETE") },
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDelete = false
-                        deleteText = ""
-                        onDeleteWallet()
-                    },
-                    enabled = deleteText == "DELETE",
-                ) { Text("Delete forever") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showDelete = false
-                    deleteText = ""
-                }) { Text("Cancel") }
-            },
-        )
     }
 }
 

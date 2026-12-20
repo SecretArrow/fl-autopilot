@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.secretarrow.flap.BuildConfig
 import com.secretarrow.flap.automation.TaskId
@@ -354,22 +355,29 @@ fun SettingsScreen(
     if (showAddKey) {
         var label by remember { mutableStateOf("") }
         var key by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showAddKey = false },
-            title = { Text("Add OpenRouter key") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = label, onValueChange = { label = it }, singleLine = true, label = { Text("Label") })
-                    OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true, label = { Text("Key (sk-or-…)") })
-                    Text(
-                        "The key is validated against OpenRouter, encrypted with the Android Keystore and " +
-                            "never stored in plaintext.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            },
-            confirmButton = {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Add OpenRouter key",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            OutlinedTextField(value = label, onValueChange = { label = it }, singleLine = true, label = { Text("Label") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true, label = { Text("Key (sk-or-…)") }, modifier = Modifier.fillMaxWidth())
+            Text(
+                "The key is validated against OpenRouter, encrypted with the Android Keystore and " +
+                    "never stored in plaintext.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
                     onClick = {
                         showAddKey = false
@@ -377,9 +385,9 @@ fun SettingsScreen(
                     },
                     enabled = key.isNotBlank() && !state.busy,
                 ) { Text("Add key") }
-            },
-            dismissButton = { TextButton(onClick = { showAddKey = false }) { Text("Cancel") } },
-        )
+                TextButton(onClick = { showAddKey = false }) { Text("Cancel") }
+            }
+        }
     }
 }
 
@@ -439,6 +447,11 @@ private fun SwitchRow(
     }
 }
 
+/**
+ * Stepper + free-text value row: the number is directly typeable (commit via
+ * Save or keyboard done) or adjustable with ±. Invalid input shows an inline
+ * hint and keeps the previous value — never a popup.
+ */
 @Composable
 private fun StepperRow(
     title: String,
@@ -447,16 +460,57 @@ private fun StepperRow(
     format: (Double) -> String,
     onChange: (Double) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(format(value), style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+    var text by remember(value) { mutableStateOf(format(value).removeSuffix(" FLOP")) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun commit() {
+        val parsed = text.trim().replace(',', '.').toDoubleOrNull()
+        if (parsed == null || parsed < 0) {
+            error = "enter a non-negative number"
+            text = format(value).removeSuffix(" FLOP")
+            return
         }
-        TextButton(onClick = { onChange(value - step) }) { Text("−") }
-        TextButton(onClick = { onChange(value + step) }) { Text("+") }
+        error = null
+        onChange(parsed)
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                error = null
+                onChange(value - step)
+            }) { Text("−") }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                isError = error != null,
+                textStyle = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                trailingIcon = {
+                    TextButton(
+                        onClick = ::commit,
+                        enabled =
+                            text
+                                .trim()
+                                .replace(',', '.')
+                                .toDoubleOrNull()
+                                ?.let { it != value } != false,
+                    ) { Text("Save") }
+                },
+                supportingText = error?.let { { Text(it, style = MaterialTheme.typography.labelSmall) } },
+            )
+            TextButton(onClick = {
+                error = null
+                onChange(value + step)
+            }) { Text("+") }
+        }
     }
 }
 
+/** Integer variant of [StepperRow] — same editable, popup-free behaviour. */
 @Composable
 private fun IntStepperRow(
     title: String,
@@ -464,13 +518,47 @@ private fun IntStepperRow(
     step: Int,
     onChange: (Int) -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(value.toString(), style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.primary)
+    var text by remember(value) { mutableStateOf(value.toString()) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun commit() {
+        val parsed = text.trim().toIntOrNull()
+        if (parsed == null || parsed < 0) {
+            error = "enter a non-negative whole number"
+            text = value.toString()
+            return
         }
-        TextButton(onClick = { onChange(value - step) }) { Text("−") }
-        TextButton(onClick = { onChange(value + step) }) { Text("+") }
+        error = null
+        onChange(parsed)
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = {
+                error = null
+                onChange(value - step)
+            }) { Text("−") }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                isError = error != null,
+                textStyle = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                trailingIcon = {
+                    TextButton(onClick = ::commit, enabled = text.trim().toIntOrNull()?.let { it != value } != false) {
+                        Text("Save")
+                    }
+                },
+                supportingText = error?.let { { Text(it, style = MaterialTheme.typography.labelSmall) } },
+            )
+            TextButton(onClick = {
+                error = null
+                onChange(value + step)
+            }) { Text("+") }
+        }
     }
 }
 
