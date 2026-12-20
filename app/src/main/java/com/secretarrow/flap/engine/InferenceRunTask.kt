@@ -152,21 +152,18 @@ class InferenceRunTask
                 )
             }
 
-            // (c) Selection — cached or freshly computed inline.
-            val selection =
-                minerSelector.selected.value
-                    ?: minerSelector.selectNow(ctx.now)
-                    ?: return TaskOutcome.Skipped("no usable miner offer")
+            // (c) The ranked POOL — cached or freshly computed from the live
+            // flopmesh offer list. The buy walks the pool in rank order:
+            // when the top miner refuses (offer gone, capacity full, HTTP
+            // error) the next-ranked miner is tried, up to [POOL_BUY_ATTEMPTS]
+            // ranks — the app never depends on a single miner.
+            val pool =
+                minerSelector.pool.value
+                    .takeIf { it.isNotEmpty() }
+                    ?: minerSelector.selectPoolNow(ctx.now)
+            if (pool.isEmpty()) return TaskOutcome.Skipped("no usable miner offer")
 
-            // (d) Escrow — the live-verified My-Flop formula.
             val settings = settingsRepository.settings.first()
-            val escrow =
-                minOf(
-                    settings.maxSessionEscrowFlop,
-                    maxOf(selection.minEscrowFlop, ESCROW_FLOOR_FLOP),
-                )
-
-            // (e) SpendingGuard gate — every spend passes here first.
             val config = configStore.configs.first()[taskId]
             val caps =
                 SpendCaps(
@@ -174,83 +171,127 @@ class InferenceRunTask
                     taskDailyBudgetFlop = config?.maxDailySpendFlop ?: 0.0,
                     maxSingleFlop = settings.maxSessionEscrowFlop,
                 )
-            val decision = spendingGuard.checkApproval(address, escrow, caps)
-            if (!decision.approved) {
-                return TaskOutcome.Skipped("spending guard refused: ${decision.reason}")
-            }
-
-            // (f) The spend — under the global spend lock, with a fresh op id
-            // recorded in the scheduler state lane for idempotency.
-            val opId = spendingGuard.newOpId("session")
             val prompt = buildPrompt(settings.inferencePromptMode, settings.inferenceFixedPrompt)
             val maxTokens = settings.inferenceMaxTokens.coerceIn(MIN_TOKENS, MAX_TOKENS)
-            configStore.updateState(taskId) { it.copy(pendingOpId = opId) }
 
-            val response =
-                ctx.spendLock.withLock {
-                    meshApi.buySession(
-                        address = address,
-                        offerId = selection.offerId,
-                        maxFlop = escrow,
-                        model = selection.model,
-                        maxTokens = maxTokens,
-                        prompt = prompt,
+            data class Attempt(
+                val selection: Selection,
+                val response: MeshSessionResult,
+                val escrow: Double,
+            )
+
+            val attempts = mutableListOf<Attempt>()
+            var guardRefusal: String? = null
+            for (selection in pool.take(POOL_BUY_ATTEMPTS)) {
+                // (d) Escrow — the live-verified My-Flop formula, per candidate.
+                val escrow =
+                    minOf(
+                        settings.maxSessionEscrowFlop,
+                        maxOf(selection.minEscrowFlop, ESCROW_FLOOR_FLOP),
                     )
+
+                // (e) SpendingGuard gate — every spend passes here first; a
+                // refusal (e.g. this rank's escrow over budget) may still let
+                // a CHEAPER next rank through, so it tries the next entry.
+                val decision = spendingGuard.checkApproval(address, escrow, caps)
+                if (!decision.approved) {
+                    guardRefusal = decision.reason
+                    continue
                 }
 
-            // (g) Outcome mapping.
-            return when {
-                response.ok && response.code == 200 -> {
-                    val now = ctx.now()
-                    val sessionId =
-                        sessionDao.insert(
-                            InferenceSession(
-                                offerId = selection.offerId,
-                                minerAddress = selection.minerAddress,
-                                model = selection.model,
-                                promptChars = prompt.length,
-                                maxTokens = maxTokens,
-                                escrowFlop = escrow,
-                                status = SessionStatus.PENDING,
-                                boughtAtEpochMs = now,
-                            ).toEntity(),
-                        )
-                    transactionDao.insert(
-                        TransactionRecord(
-                            kind = TxKind.SESSION_ESCROW,
-                            direction = Direction.OUTBOUND,
+                // (f) The spend — under the global spend lock, with a fresh op id
+                // recorded in the scheduler state lane for idempotency.
+                val opId = spendingGuard.newOpId("session")
+                configStore.updateState(taskId) { it.copy(pendingOpId = opId) }
+
+                val response =
+                    ctx.spendLock.withLock {
+                        meshApi.buySession(
                             address = address,
-                            counterparty = selection.minerAddress,
-                            amountFlop = escrow,
-                            chainStatus = "Submitted",
-                            submittedAtEpochMs = now,
-                            note = "offer ${selection.offerId} op $opId",
-                        ).toEntity(),
-                    )
-                    notifier.post(
-                        category = NotifCategory.COMPUTE_MINERS,
-                        id = NotifIds.eventId(NotifCategory.COMPUTE_MINERS, SESSION_STARTED_SEQ),
-                        title = "Session started",
-                        text =
-                            "Inference session bought from ${short(selection.minerAddress)} " +
-                                "with $escrow FLOP escrow",
-                        deeplink = NotifDeeplinks.DASHBOARD,
-                    )
-                    TaskOutcome.Ok(
-                        message = "session bought (offer ${selection.offerId}, escrow $escrow FLOP)",
-                        spentFlop = escrow,
-                        mutated = true,
-                    )
+                            offerId = selection.offerId,
+                            maxFlop = escrow,
+                            model = selection.model,
+                            maxTokens = maxTokens,
+                            prompt = prompt,
+                        )
+                    }
+                attempts += Attempt(selection, response, escrow)
+
+                // (g) Outcome mapping — success stops the walk immediately;
+                // the winning attempt is always the last one recorded.
+                if (response.ok && response.code == 200) {
+                    return sessionBought(selection, escrow, attempts.size, address, prompt, maxTokens, ctx)
                 }
-
-                response.code == 404 || response.code == 501 ->
-                    TaskOutcome.Skipped("session gateway unavailable (http ${response.code})")
-
-                else ->
-                    TaskOutcome.Error(
-                        "session buy failed (http ${response.code}): ${response.body.take(200)}",
-                    )
+                if (response.code == 404 || response.code == 501) {
+                    // The session gateway is down (a normal testnet
+                    // condition) or every offer just vanished — no other rank
+                    // will answer differently.
+                    return TaskOutcome.Skipped("session gateway unavailable (http ${response.code})")
+                }
+                // Any other failure: fall through to the next pool rank.
             }
+
+            if (attempts.isEmpty()) {
+                // Every rank was refused by the guard before spending anything.
+                return TaskOutcome.Skipped("spending guard refused: ${guardRefusal ?: "no approved candidate"}")
+            }
+            return TaskOutcome.Error(
+                "session buy failed on ${attempts.size} pool rank(s) of ${pool.size} " +
+                    "(last http ${attempts.last().response.code}): ${attempts.last().response.body.take(200)}",
+            )
+        }
+
+        /** Records the successful purchase (session + transaction + notification). */
+        private suspend fun sessionBought(
+            selection: Selection,
+            escrow: Double,
+            rankTried: Int,
+            address: String,
+            prompt: String,
+            maxTokens: Int,
+            ctx: TaskContext,
+        ): TaskOutcome {
+            val now = ctx.now()
+            sessionDao.insert(
+                InferenceSession(
+                    offerId = selection.offerId,
+                    minerAddress = selection.minerAddress,
+                    model = selection.model,
+                    promptChars = prompt.length,
+                    maxTokens = maxTokens,
+                    escrowFlop = escrow,
+                    status = SessionStatus.PENDING,
+                    boughtAtEpochMs = now,
+                ).toEntity(),
+            )
+            transactionDao.insert(
+                TransactionRecord(
+                    kind = TxKind.SESSION_ESCROW,
+                    direction = Direction.OUTBOUND,
+                    address = address,
+                    counterparty = selection.minerAddress,
+                    amountFlop = escrow,
+                    chainStatus = "Submitted",
+                    submittedAtEpochMs = now,
+                    note = "offer ${selection.offerId} rank-$rankTried",
+                ).toEntity(),
+            )
+            notifier.post(
+                category = NotifCategory.COMPUTE_MINERS,
+                id = NotifIds.eventId(NotifCategory.COMPUTE_MINERS, SESSION_STARTED_SEQ),
+                title = "Session started",
+                text =
+                    "Inference session bought from ${short(selection.minerAddress)} " +
+                        "with $escrow FLOP escrow",
+                deeplink = NotifDeeplinks.DASHBOARD,
+            )
+            return TaskOutcome.Ok(
+                message =
+                    "session bought (offer ${selection.offerId}, escrow $escrow FLOP" +
+                        (if (rankTried > 1) ", rank $rankTried of the live pool" else "") + ")",
+                spentFlop = escrow,
+                mutated = true,
+            )
         }
 
         /**
@@ -290,5 +331,8 @@ class InferenceRunTask
 
             /** Stable notification slot for "session started". */
             const val SESSION_STARTED_SEQ = 2
+
+            /** How many top pool ranks one buy pass may try before giving up. */
+            const val POOL_BUY_ATTEMPTS = 3
         }
     }

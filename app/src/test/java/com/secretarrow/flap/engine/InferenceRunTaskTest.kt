@@ -230,6 +230,65 @@ class InferenceRunTaskTest {
             assertTrue((outcome as TaskOutcome.Error).message.contains("500"))
         }
 
+    /** The POOL walk: the top miner refusing is not fatal — the buy falls
+     *  through to the next-ranked miner and records the rank it landed on. */
+    @Test
+    fun `the buy falls through the pool ranks when the top miner fails`() =
+        runTest {
+            val backup = "5BackupMiner0000000000000000000002"
+            mesh.offersResult =
+                listOf(
+                    offer("offer-top", minerAddress, minEscrowFlop = 0.1), // cheaper → rank 1
+                    offer("offer-backup", backup, minEscrowFlop = 0.5), // pricier → rank 2
+                )
+            mesh.buyResults.clear()
+            mesh.buyResults.add(MeshSessionResult(code = 500, ok = false, body = "boom")) // rank 1 refuses
+            mesh.buyResults.add(MeshSessionResult(code = 200, ok = true, body = "{}")) // rank 2 accepts
+
+            val outcome = task.execute(context())
+
+            assertTrue(outcome is TaskOutcome.Ok)
+            assertEquals(listOf("offer-top", "offer-backup"), mesh.buyCalls.map { it.second })
+            // The session row carries the RANK 2 miner that actually served.
+            assertEquals(
+                "offer-backup",
+                sessionDao.rows.value
+                    .single()
+                    .offerId,
+            )
+            assertEquals(
+                backup,
+                sessionDao.rows.value
+                    .single()
+                    .toModel()
+                    .minerAddress,
+            )
+            assertTrue((outcome as TaskOutcome.Ok).message.contains("rank 2"))
+        }
+
+    /** When every pool rank refuses, the outcome is one honest Error. */
+    @Test
+    fun `exhausting the pool maps to a single Error`() =
+        runTest {
+            val backup = "5BackupMiner0000000000000000000002"
+            mesh.offersResult =
+                listOf(
+                    offer("offer-top", minerAddress, minEscrowFlop = 0.1),
+                    offer("offer-backup", backup, minEscrowFlop = 0.5),
+                )
+            mesh.buyResults.clear()
+            mesh.buyResults.add(MeshSessionResult(code = 500, ok = false, body = "boom one"))
+            mesh.buyResults.add(MeshSessionResult(code = 500, ok = false, body = "boom two"))
+
+            val outcome = task.execute(context())
+
+            assertTrue(outcome is TaskOutcome.Error)
+            assertEquals(2, mesh.buyCalls.size)
+            assertTrue((outcome as TaskOutcome.Error).message.contains("2 pool rank"))
+            assertTrue(sessionDao.rows.value.isEmpty())
+            assertTrue(transactionDao.rows.value.isEmpty())
+        }
+
     @Test
     fun `no usable offer skips before any spend`() =
         runTest {

@@ -32,6 +32,16 @@ data class DashboardLogRow(
     val atEpochMs: Long,
 )
 
+/** One ranked miner of the live pool (best first — rank 1 is the buy target). */
+data class MinerPoolRow(
+    val rank: Int,
+    val minerAddress: String,
+    val offerId: String,
+    val score: Double,
+    val minEscrowFlop: Double,
+    val model: String,
+)
+
 /** Aggregated quick stats shown as tiles on the Dashboard. */
 data class DashboardStats(
     /** Faucet claims attempted within the rolling 24 h window. */
@@ -55,6 +65,8 @@ data class DashboardUiState(
     val recentLog: List<DashboardLogRow> = emptyList(),
     val pendingRecovery: Int = 0,
     val refreshingBalance: Boolean = false,
+    /** The ranked live miner pool — one entry per usable miner (live data). */
+    val minerPool: List<MinerPoolRow> = emptyList(),
     /** Transient inline feedback (banner); null when clean. */
     val message: String? = null,
     /** Error text for the whole-screen error state; null when healthy. */
@@ -78,6 +90,7 @@ class DashboardViewModel
         private val networkMonitor: NetworkMonitor,
         private val configStore: TaskConfigStore,
         private val batteryStatus: BatteryStatusMonitor,
+        private val minerSelector: com.secretarrow.flap.engine.MinerSelector,
     ) : ViewModel() {
         private val refreshingBalance = MutableStateFlow(false)
         private val message = MutableStateFlow<String?>(null)
@@ -100,6 +113,22 @@ class DashboardViewModel
             val message: String?,
             val error: String?,
         )
+
+        /** The ranked live miner pool, mapped to display rows as it lands. */
+        private val minerPool: StateFlow<List<MinerPoolRow>> =
+            minerSelector.pool
+                .map { pool ->
+                    pool.mapIndexed { index, selection ->
+                        MinerPoolRow(
+                            rank = index + 1,
+                            minerAddress = selection.minerAddress,
+                            offerId = selection.offerId,
+                            score = selection.score,
+                            minEscrowFlop = selection.minEscrowFlop,
+                            model = selection.model,
+                        )
+                    }
+                }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
         private val pane: StateFlow<Pane> =
             combine(recentLog, stats, refreshingBalance, message, error) { log, stats, refreshing, message, error ->
@@ -143,7 +172,7 @@ class DashboardViewModel
             )
 
         val uiState: StateFlow<DashboardUiState> =
-            combine(core, pane) { core, pane ->
+            combine(core, pane, minerPool) { core, pane, minerPool ->
                 DashboardUiState(
                     loading = false,
                     serviceState = core.serviceState,
@@ -156,6 +185,7 @@ class DashboardViewModel
                     recentLog = pane.log,
                     stats = pane.stats,
                     refreshingBalance = pane.refreshingBalance,
+                    minerPool = minerPool,
                     message = pane.message,
                     error = pane.error,
                 )
@@ -170,10 +200,14 @@ class DashboardViewModel
             }
         }
 
-        /** Recomputes the suspend-only counters (24 h claims, sessions, vouchers). */
+        /** Recomputes the suspend-only counters (24 h claims, sessions, vouchers)
+         *  and re-ranks the miner pool from the LIVE flopmesh offer list. */
         fun refreshStats() {
             viewModelScope.launch {
                 stats.value = runCatching { statsAggregator.snapshot() }.getOrDefault(DashboardStats())
+            }
+            viewModelScope.launch {
+                runCatching { minerSelector.selectPoolNow() }
             }
         }
 

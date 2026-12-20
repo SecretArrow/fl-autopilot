@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,6 +119,14 @@ fun DashboardScreen(
         item {
             SectionHeader(title = "Network")
             NetworkStrip(state.network)
+        }
+
+        item {
+            SectionHeader(
+                title = "Miner pool",
+                subtitle = "${state.minerPool.size} usable ${if (state.minerPool.size == 1) "miner" else "miners"} — live from flopmesh",
+            )
+            MinerPoolCard(state.minerPool)
         }
 
         item {
@@ -483,6 +492,81 @@ fun NetworkStrip(health: NetworkHealth) {
         }
     }
 }
+
+/**
+ * The live miner pool: every usable flopmesh miner ranked best-first — one
+ * entry per miner (its best offer). Rank 1 is the buy target; the engine
+ * falls through the next ranks when a miner refuses, so the app never
+ * depends on a single node.
+ */
+@Composable
+private fun MinerPoolCard(pool: List<MinerPoolRow>) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (pool.isEmpty()) {
+            Text(
+                "No usable miner offers right now — the pool re-ranks itself from the live " +
+                    "market on every refresh and the miner-selection schedule.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        pool.take(POOL_DISPLAY_ROWS).forEach { row ->
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "#${row.rank}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (row.rank == 1) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(28.dp),
+                    )
+                    Text(
+                        shortPoolAddress(row.minerAddress),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (row.rank == 1) "buy target" else "failover rank ${row.rank}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color =
+                            if (row.rank == 1) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                    )
+                }
+                Text(
+                    "offer ${row.offerId} · score ${String.format(java.util.Locale.ROOT, "%.2f", row.score)} · " +
+                        "escrow ${UiFormatting.formatFlop(row.minEscrowFlop)} · ${row.model}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (pool.size > POOL_DISPLAY_ROWS) {
+            Text(
+                "+${pool.size - POOL_DISPLAY_ROWS} more in the ranked pool",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Same short-address treatment as the engine logs (5Abc…Xyz). */
+private fun shortPoolAddress(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
+
+/** How many pool rows the Dashboard renders before the "+N more" line. */
+private const val POOL_DISPLAY_ROWS = 5
 
 /** One endpoint line: dot, label, status word, latency + evidence detail. */
 @Composable

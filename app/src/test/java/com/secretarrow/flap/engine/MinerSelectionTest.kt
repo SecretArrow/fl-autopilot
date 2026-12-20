@@ -144,6 +144,60 @@ class MinerSelectionTest {
             assertNull(selector.selected.value)
         }
 
+    /** The POOL ranks EVERY usable miner from live offers — not just the winner. */
+    @Test
+    fun `the pool ranks every usable miner from live offers`() =
+        runTest {
+            val third = "5ThirdMiner0000000000000000000000005"
+            mesh.offersResult =
+                listOf(
+                    offer("offer-cheap", cheapMiner, minEscrowFlop = 0.1),
+                    offer("offer-pricey", priceyMiner, minEscrowFlop = 1.0),
+                    offer("offer-third", third, minEscrowFlop = 0.3),
+                )
+            val pool = selector.selectPoolNow()
+            assertEquals(3, pool.size)
+            // Cheapest first, priciest last (0.4 price weight dominates
+            // the neutral availability/reliability/capacity scores).
+            assertEquals(listOf(cheapMiner, third, priceyMiner), pool.map { it.minerAddress })
+            // selected is simply the pool's head.
+            assertEquals(pool.first(), selector.selected.value)
+        }
+
+    /** One entry per miner: a miner with two offers keeps only its best. */
+    @Test
+    fun `one entry per miner keeps its best offer`() =
+        runTest {
+            mesh.offersResult =
+                listOf(
+                    offer("offer-a1", cheapMiner, minEscrowFlop = 0.9),
+                    offer("offer-a2", cheapMiner, minEscrowFlop = 0.2),
+                    offer("offer-b1", priceyMiner, minEscrowFlop = 1.0),
+                )
+            val pool = selector.selectPoolNow()
+            assertEquals(2, pool.size)
+            assertEquals("offer-a2", pool.first { it.minerAddress == cheapMiner }.offerId)
+        }
+
+    /** The pool flow publishes the full ranking for the Dashboard card. */
+    @Test
+    fun `the pool is published on its own StateFlow`() =
+        runTest {
+            mesh.offersResult =
+                listOf(
+                    offer("offer-cheap", cheapMiner, minEscrowFlop = 0.1),
+                    offer("offer-pricey", priceyMiner, minEscrowFlop = 1.0),
+                )
+            assertTrue(selector.pool.value.isEmpty())
+            selector.selectPoolNow()
+            assertEquals(2, selector.pool.value.size)
+
+            // Offers gone → the pool empties on the next pass.
+            mesh.offersResult = emptyList()
+            selector.selectPoolNow()
+            assertTrue(selector.pool.value.isEmpty())
+        }
+
     /** Escrow cap from settings is respected as a hard filter boundary. */
     @Test
     fun `offer at exactly the escrow cap is usable`() =

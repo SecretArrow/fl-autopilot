@@ -50,12 +50,15 @@ data class Selection(
 
 /**
  * Shared miner-selection brain. Recomputed by [MinerSelectionTask] on its
- * schedule AND callable synchronously by [InferenceRunTask] via [selectNow]
+ * schedule AND callable synchronously by [InferenceRunTask] via [selectPoolNow]
  * when no cached selection exists (or the cached one has gone stale).
  *
- * Exposes [selected] so the Wave 3 Miner Manager screen observes the same
- * selection the engine actually buys against — there is exactly one selection
- * source in the app.
+ * THE POOL IS THE SELECTION: instead of pinning the whole app to one miner,
+ * every pass ranks EVERY usable miner from the LIVE flopmesh offer list —
+ * [pool] exposes the ranked list (one entry per miner: its best offer),
+ * [selected] is simply the pool's head. [InferenceRunTask] buys against the
+ * pool in rank order (failover on the first ranks), and the Dashboard shows
+ * the same ranked list — there is exactly one selection source in the app.
  *
  * Scoring (total = 0.4 price + 0.3 availability + 0.2 reliability + 0.1 capacity):
  *  - **price**: cheapest usable offer = 1.0, linearly down to 0.0 at the most
@@ -73,10 +76,10 @@ data class Selection(
  * minEscrowFlop <= settings.maxSessionEscrowFlop`.
  *
  * Preferred miner override: when `settings.preferredMinerAddress` has a
- * usable candidate it WINS regardless of score (the user asked for it), but a
- * preference is never FORCED — if the preferred miner fails the filters or
- * has no usable offer, selection falls back to the best-scoring candidate and
- * the reasons say so.
+ * usable candidate it is promoted to pool rank 1 (the buy target) — the
+ * user asked for it — but a preference is never FORCED: if the preferred
+ * miner fails the filters or has no usable offer, the pool stays purely
+ * score-ranked and the reasons say so.
  */
 @Singleton
 class MinerSelector
@@ -89,25 +92,41 @@ class MinerSelector
         @IoDispatcher private val io: CoroutineDispatcher,
     ) {
         private val selectionFlow = MutableStateFlow<Selection?>(null)
+        private val poolFlow = MutableStateFlow<List<Selection>>(emptyList())
 
         /** The latest selection (null = no usable offer at last evaluation). */
         val selected: StateFlow<Selection?> = selectionFlow.asStateFlow()
 
         /**
+         * The latest ranked miner pool from live offers — one entry per usable
+         * miner (its best offer), best score first. Empty = no usable offer.
+         */
+        val pool: StateFlow<List<Selection>> = poolFlow.asStateFlow()
+
+        /**
          * Recomputes and caches the selection from live flopmesh offers +
          * cached miners + session history. Returns the new selection (null
          * when no usable candidate exists — the caller decides whether that
-         * is a skip or an error).
+         * is a skip or an error). Equivalent to [selectPoolNow].firstOrNull().
          */
-        suspend fun selectNow(now: () -> Long = System::currentTimeMillis): Selection? =
+        suspend fun selectNow(now: () -> Long = System::currentTimeMillis): Selection? = selectPoolNow(now).firstOrNull()
+
+        /**
+         * Recomputes and caches the FULL ranked pool from live flopmesh
+         * offers + cached miners + session history, publishing both [pool]
+         * and [selected]. Returns the new ranking (empty when no usable
+         * candidate exists).
+         */
+        suspend fun selectPoolNow(now: () -> Long = System::currentTimeMillis): List<Selection> =
             withContext(io) {
-                val selection = compute(now)
-                selectionFlow.value = selection
-                selection
+                val pool = computePool(now)
+                poolFlow.value = pool
+                selectionFlow.value = pool.firstOrNull()
+                pool
             }
 
         /** Pure scoring core — also exercised directly by unit tests. */
-        internal suspend fun compute(now: () -> Long): Selection? {
+        internal suspend fun computePool(now: () -> Long): List<Selection> {
             val settings = settingsRepository.settings.first()
             val cap = settings.maxSessionEscrowFlop
 
@@ -122,7 +141,7 @@ class MinerSelector
                             offer.minEscrowFlop <= cap &&
                             (offer.expiresAtEpochMs == null || offer.expiresAtEpochMs > now())
                     }
-            if (usableOffers.isEmpty()) return null
+            if (usableOffers.isEmpty()) return emptyList()
 
             val minersByAddress = minerDao.observeAll().first().associateBy { it.address }
             val preferred = settings.preferredMinerAddress?.trim()?.takeIf { it.isNotBlank() }
@@ -197,50 +216,62 @@ class MinerSelector
                 return Candidate(offer, miner, settled, failed, priceScore, availabilityScore, reliabilityScore, capacityScore, total, reasons)
             }
 
-            val candidates = usableOffers.map { scoreCandidate(it) }
-
-            // Preferred miner override — honored when it has a usable offer,
-            // never forced when it does not.
-            val preferredCandidate =
-                preferred
-                    ?.let { address -> candidates.filter { it.offer.minerAddress == address } }
-                    ?.maxByOrNull { it.total }
-            val chosen =
-                preferredCandidate
-                    ?: candidates.maxWith(
-                        compareBy<Candidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
+            // The POOL: rank EVERY usable miner — one entry per miner, its
+            // best offer by score — so the app never depends on a single node
+            // and the Dashboard shows the whole live market.
+            val pool =
+                usableOffers
+                    .map { scoreCandidate(it) }
+                    .groupBy { it.offer.minerAddress }
+                    .map { (_, perMiner) ->
+                        perMiner.maxWith(
+                            compareBy<Candidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
+                        )
+                    }.sortedWith(
+                        compareByDescending<Candidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
                     )
 
-            val model =
-                settings.inferenceModel?.trim()?.takeIf { it.isNotBlank() }
-                    ?: chosen.miner
-                        ?.model
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() }
-                    ?: DEFAULT_MODEL
-            val reasons =
-                buildList {
-                    if (preferred != null) {
-                        if (preferredCandidate != null) {
-                            add("preferred miner honored (${chosen.offer.minerAddress})")
-                        } else {
-                            add(
-                                "preferred miner $preferred has no usable offer — fell back to the best candidate",
-                            )
-                        }
-                    }
-                    addAll(chosen.reasons)
+            val preferredCandidate = preferred?.let { address -> pool.firstOrNull { it.offer.minerAddress == address } }
+            val ranked =
+                if (preferredCandidate != null) {
+                    listOf(preferredCandidate) + pool.filterNot { it === preferredCandidate }
+                } else {
+                    pool
                 }
 
-            return Selection(
-                minerAddress = chosen.offer.minerAddress,
-                offerId = chosen.offer.id,
-                minEscrowFlop = chosen.offer.minEscrowFlop,
-                model = model,
-                maxTokens = settings.inferenceMaxTokens.coerceIn(MIN_TOKENS, MAX_TOKENS),
-                score = chosen.total,
-                reasons = reasons,
-            )
+            val maxTokens = settings.inferenceMaxTokens.coerceIn(MIN_TOKENS, MAX_TOKENS)
+            val explicitModel = settings.inferenceModel?.trim()?.takeIf { it.isNotBlank() }
+
+            return ranked.mapIndexed { index, candidate ->
+                val model =
+                    explicitModel ?: candidate.miner
+                        ?.model
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
+                val reasons =
+                    buildList {
+                        if (preferred != null) {
+                            if (index == 0 && preferredCandidate != null) {
+                                add("preferred miner honored (${candidate.offer.minerAddress})")
+                            } else if (index == 0) {
+                                add(
+                                    "preferred miner $preferred has no usable offer — fell back to the best candidate",
+                                )
+                            }
+                        }
+                        if (index == 0) add("pool: ${pool.size} usable ${if (pool.size == 1) "miner" else "miners"} (live)")
+                        addAll(candidate.reasons)
+                    }
+                Selection(
+                    minerAddress = candidate.offer.minerAddress,
+                    offerId = candidate.offer.id,
+                    minEscrowFlop = candidate.offer.minEscrowFlop,
+                    model = model,
+                    maxTokens = maxTokens,
+                    score = candidate.total,
+                    reasons = reasons,
+                )
+            }
         }
 
         private companion object {
@@ -258,11 +289,11 @@ class MinerSelector
     }
 
 /**
- * TaskId.MINER_SELECTION — re-evaluates the selected miner on its own
- * schedule (30 min default). The heavy lifting is [MinerSelector.selectNow];
- * this wrapper maps the outcome, records the chosen offer id in
+ * TaskId.MINER_SELECTION — re-evaluates the ranked miner POOL on its own
+ * schedule (30 min default). The heavy lifting is [MinerSelector.selectPoolNow];
+ * this wrapper maps the outcome, records the top offer id in
  * `TaskRuntime.pendingOpId` (the scheduler state lane — the authoritative
- * selection cache is [MinerSelector.selected]) and never throws.
+ * pool cache is [MinerSelector.pool]) and never throws.
  */
 @Singleton
 class MinerSelectionTask
@@ -275,19 +306,20 @@ class MinerSelectionTask
 
         override suspend fun execute(ctx: TaskContext): TaskOutcome =
             try {
-                val selection = minerSelector.selectNow(ctx.now)
-                if (selection == null) {
+                val pool = minerSelector.selectPoolNow(ctx.now)
+                if (pool.isEmpty()) {
                     TaskOutcome.Skipped("no usable offer (routable, capacity fits, escrow within cap, duration >= 60 s)")
                 } else {
+                    val top = pool.first()
                     // The scheduler state lane mirrors the selected offer id
                     // (recovery/diagnostics); the authoritative live value is
-                    // MinerSelector.selected.
-                    configStore.updateState(TaskId.MINER_SELECTION) { it.copy(pendingOpId = selection.offerId) }
+                    // MinerSelector.pool.
+                    configStore.updateState(TaskId.MINER_SELECTION) { it.copy(pendingOpId = top.offerId) }
                     TaskOutcome.Ok(
                         message =
-                            "selected ${shortAddress(selection.minerAddress)} (offer ${selection.offerId}, " +
-                                String.format(Locale.ROOT, "score %.2f", selection.score) +
-                                ", min escrow ${selection.minEscrowFlop} FLOP)",
+                            "selected ${shortAddress(top.minerAddress)} (offer ${top.offerId}, " +
+                                String.format(Locale.ROOT, "score %.2f", top.score) +
+                                ", min escrow ${top.minEscrowFlop} FLOP) — pool: ${pool.size} usable ${if (pool.size == 1) "miner" else "miners"} (live)",
                         mutated = true,
                     )
                 }
