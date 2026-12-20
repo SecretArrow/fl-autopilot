@@ -8,6 +8,7 @@ import com.secretarrow.flap.core.data.db.AutomationLogDao
 import com.secretarrow.flap.core.data.db.AutomationLogEntity
 import com.secretarrow.flap.core.data.model.WalletAccount
 import com.secretarrow.flap.core.data.repo.WalletRepository
+import com.secretarrow.flap.engine.MinerSelector
 import com.secretarrow.flap.engine.NetworkMonitor
 import com.secretarrow.flap.engine.RecoveryCenter
 import com.secretarrow.flap.service.AutopilotService
@@ -90,7 +91,7 @@ class DashboardViewModel
         private val networkMonitor: NetworkMonitor,
         private val configStore: TaskConfigStore,
         private val batteryStatus: BatteryStatusMonitor,
-        private val minerSelector: com.secretarrow.flap.engine.MinerSelector,
+        private val minerSelector: MinerSelector,
     ) : ViewModel() {
         private val refreshingBalance = MutableStateFlow(false)
         private val message = MutableStateFlow<String?>(null)

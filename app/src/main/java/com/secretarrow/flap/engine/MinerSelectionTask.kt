@@ -8,6 +8,7 @@ import com.secretarrow.flap.automation.TaskOutcome
 import com.secretarrow.flap.automation.model.MinerEntry
 import com.secretarrow.flap.automation.model.SessionOffer
 import com.secretarrow.flap.core.data.db.MinerDao
+import com.secretarrow.flap.core.data.db.MinerEntity
 import com.secretarrow.flap.core.data.db.SessionDao
 import com.secretarrow.flap.core.data.db.toModel
 import com.secretarrow.flap.core.data.repo.SettingsRepository
@@ -128,109 +129,29 @@ class MinerSelector
         /** Pure scoring core — also exercised directly by unit tests. */
         internal suspend fun computePool(now: () -> Long): List<Selection> {
             val settings = settingsRepository.settings.first()
-            val cap = settings.maxSessionEscrowFlop
+            val usable = usableOffers(settings.maxSessionEscrowFlop, now())
+            if (usable.isEmpty()) return emptyList()
 
-            // Hard offer filters — the My-Flop battle-tested set.
-            val usableOffers =
-                meshApi
-                    .offers()
-                    .filter { offer ->
-                        offer.routable &&
-                            offer.capacityFits &&
-                            offer.maxDurationSec >= MIN_MAX_DURATION_SEC &&
-                            offer.minEscrowFlop <= cap &&
-                            (offer.expiresAtEpochMs == null || offer.expiresAtEpochMs > now())
-                    }
-            if (usableOffers.isEmpty()) return emptyList()
-
+            val minEscrow = usable.minOf { it.minEscrowFlop }
+            val escrowSpan = (usable.maxOf { it.minEscrowFlop } - minEscrow).takeIf { it > 1e-12 }
             val minersByAddress = minerDao.observeAll().first().associateBy { it.address }
-            val preferred = settings.preferredMinerAddress?.trim()?.takeIf { it.isNotBlank() }
-
-            // Candidate = one usable offer + its miner row (discovery cache;
-            // unknown miners still score, with neutral telemetry).
-            data class Candidate(
-                val offer: SessionOffer,
-                val miner: MinerEntry?,
-                val settled: Int,
-                val failed: Int,
-                val priceScore: Double,
-                val availabilityScore: Double,
-                val reliabilityScore: Double,
-                val capacityScore: Double,
-                val total: Double,
-                val reasons: List<String>,
-            )
-
-            val minEscrow = usableOffers.minOf { it.minEscrowFlop }
-            val maxEscrow = usableOffers.maxOf { it.minEscrowFlop }
-            val escrowSpan = (maxEscrow - minEscrow).takeIf { it > 1e-12 }
-
-            suspend fun scoreCandidate(offer: SessionOffer): Candidate {
-                val entity = minersByAddress[offer.minerAddress]
-                val miner = entity?.toModel()
-                val settled = sessionDao.settledFor(offer.minerAddress)
-                val failed = sessionDao.failedFor(offer.minerAddress)
-
-                val priceScore =
-                    if (escrowSpan == null) {
-                        1.0
-                    } else {
-                        1.0 - (offer.minEscrowFlop - minEscrow) / escrowSpan
-                    }
-                val availabilityScore =
-                    when (val latency = miner?.latencyMs) {
-                        null -> 0.5
-                        else -> (1.0 - (latency - FAST_LATENCY_MS) / (SLOW_LATENCY_MS - FAST_LATENCY_MS)).coerceIn(0.0, 1.0)
-                    }
-                val reliabilityScore =
-                    if (settled + failed == 0) {
-                        0.5
-                    } else {
-                        settled.toDouble() / (settled + failed)
-                    }
-                val capacityScore =
-                    when {
-                        entity == null -> 0.5
-                        entity.capacityFreeSlots != null ->
-                            if (entity.capacityFreeSlots > 0) 1.0 else 0.0
-                        entity.waiting < entity.inProgress -> 1.0
-                        entity.inProgress == 0 && entity.waiting == 0 -> 0.5
-                        else -> 0.0
-                    }
-                val total =
-                    PRICE_WEIGHT * priceScore +
-                        AVAILABILITY_WEIGHT * availabilityScore +
-                        RELIABILITY_WEIGHT * reliabilityScore +
-                        CAPACITY_WEIGHT * capacityScore
-                val reasons =
-                    buildList {
-                        add("offer ${offer.id}: min escrow ${offer.minEscrowFlop} FLOP")
-                        add(String.format(Locale.ROOT, "price %.2f", priceScore))
-                        add(String.format(Locale.ROOT, "availability %.2f", availabilityScore))
-                        add(
-                            String.format(Locale.ROOT, "reliability %.2f (%d settled / %d failed)", reliabilityScore, settled, failed),
-                        )
-                        add(String.format(Locale.ROOT, "capacity %.2f", capacityScore))
-                        add(String.format(Locale.ROOT, "total %.2f", total))
-                    }
-                return Candidate(offer, miner, settled, failed, priceScore, availabilityScore, reliabilityScore, capacityScore, total, reasons)
-            }
+            val scored = usable.map { scoreCandidate(it, minersByAddress, minEscrow, escrowSpan) }
 
             // The POOL: rank EVERY usable miner — one entry per miner, its
             // best offer by score — so the app never depends on a single node
             // and the Dashboard shows the whole live market.
             val pool =
-                usableOffers
-                    .map { scoreCandidate(it) }
+                scored
                     .groupBy { it.offer.minerAddress }
                     .map { (_, perMiner) ->
                         perMiner.maxWith(
-                            compareBy<Candidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
+                            compareBy<PoolCandidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
                         )
                     }.sortedWith(
-                        compareByDescending<Candidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
+                        compareByDescending<PoolCandidate> { it.total }.thenBy { it.offer.minEscrowFlop }.thenBy { it.offer.id },
                     )
 
+            val preferred = settings.preferredMinerAddress?.trim()?.takeIf { it.isNotBlank() }
             val preferredCandidate = preferred?.let { address -> pool.firstOrNull { it.offer.minerAddress == address } }
             val ranked =
                 if (preferredCandidate != null) {
@@ -241,37 +162,122 @@ class MinerSelector
 
             val maxTokens = settings.inferenceMaxTokens.coerceIn(MIN_TOKENS, MAX_TOKENS)
             val explicitModel = settings.inferenceModel?.trim()?.takeIf { it.isNotBlank() }
-
             return ranked.mapIndexed { index, candidate ->
-                val model =
-                    explicitModel ?: candidate.miner
-                        ?.model
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
-                val reasons =
-                    buildList {
-                        if (preferred != null) {
-                            if (index == 0 && preferredCandidate != null) {
-                                add("preferred miner honored (${candidate.offer.minerAddress})")
-                            } else if (index == 0) {
-                                add(
-                                    "preferred miner $preferred has no usable offer — fell back to the best candidate",
-                                )
-                            }
-                        }
-                        if (index == 0) add("pool: ${pool.size} usable ${if (pool.size == 1) "miner" else "miners"} (live)")
-                        addAll(candidate.reasons)
-                    }
-                Selection(
-                    minerAddress = candidate.offer.minerAddress,
-                    offerId = candidate.offer.id,
-                    minEscrowFlop = candidate.offer.minEscrowFlop,
-                    model = model,
-                    maxTokens = maxTokens,
-                    score = candidate.total,
-                    reasons = reasons,
-                )
+                toSelection(candidate, index, preferred, preferredCandidate != null, pool.size, explicitModel, maxTokens)
             }
+        }
+
+        /** Hard offer filters — the My-Flop battle-tested set. */
+        private suspend fun usableOffers(
+            cap: Double,
+            nowMs: Long,
+        ): List<SessionOffer> =
+            meshApi
+                .offers()
+                .filter { offer ->
+                    offer.routable &&
+                        offer.capacityFits &&
+                        offer.maxDurationSec >= MIN_MAX_DURATION_SEC &&
+                        offer.minEscrowFlop <= cap &&
+                        (offer.expiresAtEpochMs == null || offer.expiresAtEpochMs > nowMs)
+                }
+
+        /** Scores one usable offer against its miner row (discovery cache;
+         *  unknown miners still score, with neutral telemetry). */
+        private suspend fun scoreCandidate(
+            offer: SessionOffer,
+            minersByAddress: Map<String, MinerEntity>,
+            minEscrow: Double,
+            escrowSpan: Double?,
+        ): PoolCandidate {
+            val entity = minersByAddress[offer.minerAddress]
+            val miner = entity?.toModel()
+            val settled = sessionDao.settledFor(offer.minerAddress)
+            val failed = sessionDao.failedFor(offer.minerAddress)
+
+            val priceScore =
+                if (escrowSpan == null) {
+                    1.0
+                } else {
+                    1.0 - (offer.minEscrowFlop - minEscrow) / escrowSpan
+                }
+            val availabilityScore =
+                when (val latency = miner?.latencyMs) {
+                    null -> 0.5
+                    else -> (1.0 - (latency - FAST_LATENCY_MS) / (SLOW_LATENCY_MS - FAST_LATENCY_MS)).coerceIn(0.0, 1.0)
+                }
+            val reliabilityScore =
+                if (settled + failed == 0) {
+                    0.5
+                } else {
+                    settled.toDouble() / (settled + failed)
+                }
+            val capacityScore =
+                when {
+                    entity == null -> 0.5
+                    entity.capacityFreeSlots != null ->
+                        if (entity.capacityFreeSlots > 0) 1.0 else 0.0
+                    entity.waiting < entity.inProgress -> 1.0
+                    entity.inProgress == 0 && entity.waiting == 0 -> 0.5
+                    else -> 0.0
+                }
+            val total =
+                PRICE_WEIGHT * priceScore +
+                    AVAILABILITY_WEIGHT * availabilityScore +
+                    RELIABILITY_WEIGHT * reliabilityScore +
+                    CAPACITY_WEIGHT * capacityScore
+            val reasons =
+                buildList {
+                    add("offer ${offer.id}: min escrow ${offer.minEscrowFlop} FLOP")
+                    add(String.format(Locale.ROOT, "price %.2f", priceScore))
+                    add(String.format(Locale.ROOT, "availability %.2f", availabilityScore))
+                    add(
+                        String.format(Locale.ROOT, "reliability %.2f (%d settled / %d failed)", reliabilityScore, settled, failed),
+                    )
+                    add(String.format(Locale.ROOT, "capacity %.2f", capacityScore))
+                    add(String.format(Locale.ROOT, "total %.2f", total))
+                }
+            return PoolCandidate(offer = offer, miner = miner, total = total, reasons = reasons)
+        }
+
+        /** Maps one ranked candidate into the published [Selection] shape. */
+        private fun toSelection(
+            candidate: PoolCandidate,
+            rank: Int,
+            preferred: String?,
+            preferredUsable: Boolean,
+            poolSize: Int,
+            explicitModel: String?,
+            maxTokens: Int,
+        ): Selection {
+            val model =
+                explicitModel ?: candidate.miner
+                    ?.model
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
+            val reasons =
+                buildList {
+                    if (preferred != null && rank == 0) {
+                        if (preferredUsable) {
+                            add("preferred miner honored (${candidate.offer.minerAddress})")
+                        } else {
+                            add(
+                                "preferred miner $preferred has no usable offer — fell back to the best candidate",
+                            )
+                        }
+                    }
+                    if (rank == 0) add("pool: $poolSize usable ${if (poolSize == 1) "miner" else "miners"} (live)")
+                    addAll(candidate.reasons)
+                }
+            return Selection(
+                minerAddress = candidate.offer.minerAddress,
+                offerId = candidate.offer.id,
+                minEscrowFlop = candidate.offer.minEscrowFlop,
+                model = model,
+                maxTokens = maxTokens,
+                score = candidate.total,
+                reasons = reasons,
+            )
         }
 
         private companion object {
@@ -287,6 +293,17 @@ class MinerSelector
             const val DEFAULT_MODEL = "default"
         }
     }
+
+/**
+ * One scored offer while building the pool — the intermediate shape between
+ * the raw flopmesh offer and the published [Selection].
+ */
+private data class PoolCandidate(
+    val offer: SessionOffer,
+    val miner: MinerEntry?,
+    val total: Double,
+    val reasons: List<String>,
+)
 
 /**
  * TaskId.MINER_SELECTION — re-evaluates the ranked miner POOL on its own
