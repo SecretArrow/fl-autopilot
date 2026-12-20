@@ -122,7 +122,7 @@ class FakeWalletRepository : WalletRepository {
         return seeds[id] ?: error("No recovery phrase stored for this account")
     }
 
-    override suspend fun isPhraseReadable(id: String): Boolean = unreadable ?: seeds.containsKey(id)
+    override suspend fun isPhraseReadable(id: String): Boolean = unreadable?.not() ?: seeds.containsKey(id)
 
     override suspend fun refreshBalance(id: String): WalletAccount = accountsFlow.value.first { it.id == id }
 
