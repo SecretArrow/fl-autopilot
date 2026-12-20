@@ -285,7 +285,7 @@ class SchedulerEngine
                         base.copy(
                             consecutiveFailures = failures,
                             autoPaused = true,
-                            nextRunAtEpochMs = t + autoPauseProbeBackoff(failures, cfg.maxRetries.toLong()),
+                            nextRunAtEpochMs = t + autoPauseProbeBackoff(failures, cfg.maxRetries),
                         )
                     } else {
                         val backoff =
@@ -305,8 +305,8 @@ class SchedulerEngine
 
         /** Probe cadence while auto-paused: 60 s after pausing, doubling per failed probe, 15 min cap. */
         internal fun autoPauseProbeBackoff(
-            failures: Long,
-            maxRetries: Long,
+            failures: Int,
+            maxRetries: Int,
         ): Long {
             val failedProbes = (failures - maxRetries).coerceAtLeast(1)
             return (AUTO_PAUSE_PROBE_BASE_MS shl (failedProbes - 1).coerceAtMost(8)).coerceAtMost(AUTO_PAUSE_PROBE_CAP_MS)
