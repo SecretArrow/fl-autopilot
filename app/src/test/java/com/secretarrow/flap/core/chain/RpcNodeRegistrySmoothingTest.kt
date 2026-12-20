@@ -17,7 +17,7 @@ import org.junit.Test
  * OFFLINE_AFTER_PROBE_FAILURES consecutive failed probes — and any success
  * resets the counter, so "rpc off" now means really off, not a blip.
  */
-class RpcNodeRegistryTest {
+class RpcNodeRegistrySmoothingTest {
     private fun genesisResponse() =
         MockResponse
             .Builder()
