@@ -332,11 +332,14 @@ class MinerSelectionTask
                     // (recovery/diagnostics); the authoritative live value is
                     // MinerSelector.pool.
                     configStore.updateState(TaskId.MINER_SELECTION) { it.copy(pendingOpId = top.offerId) }
+                    // STABLE message (no score/escrow digits — they drift with
+                    // every re-rank and would defeat the log's repeat
+                    // suppression). The full ranked pool with scores stays on
+                    // the Dashboard's Miner pool card.
                     TaskOutcome.Ok(
                         message =
-                            "selected ${shortAddress(top.minerAddress)} (offer ${top.offerId}, " +
-                                String.format(Locale.ROOT, "score %.2f", top.score) +
-                                ", min escrow ${top.minEscrowFlop} FLOP) — pool: ${pool.size} usable ${if (pool.size == 1) "miner" else "miners"} (live)",
+                            "pool re-ranked: ${pool.size} usable ${if (pool.size == 1) "miner" else "miners"} — " +
+                                "top ${shortAddress(top.minerAddress)} (offer ${top.offerId})",
                         mutated = true,
                     )
                 }

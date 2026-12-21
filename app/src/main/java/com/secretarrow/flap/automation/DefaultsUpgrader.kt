@@ -33,25 +33,90 @@ class DefaultsUpgrader
     ) {
         /** Runs once per install; safe to call on every app start. */
         suspend fun migrateIfNeeded() {
-            if (dataStore.data.first()[KEY_MIGRATED] == true) return
+            if (dataStore.data.first()[KEY_MIGRATED] != true) {
+                val current = configStore.configs.first()
+                TaskId.entries.forEach { task ->
+                    val stored = current[task] ?: return@forEach
+                    val matchesLegacy =
+                        LEGACY_INTERVALS_V0_2_0[task]?.let { stored == legacyRecommended(task, it) } == true ||
+                            LEGACY_INTERVALS_V0_2_1[task]?.let { stored == legacyRecommended(task, it) } == true
+                    if (matchesLegacy) {
+                        configStore.updateConfig(task) { AutomationDefaults.config(task) }
+                    }
+                }
+                settingsRepository.update { s ->
+                    s.copy(
+                        dailySpendBudgetFlop = if (s.dailySpendBudgetFlop == 2.0) 10.0 else s.dailySpendBudgetFlop,
+                        maxSessionEscrowFlop = if (s.maxSessionEscrowFlop == 2.0) 4.0 else s.maxSessionEscrowFlop,
+                    )
+                }
+                dataStore.edit { it[KEY_MIGRATED] = true }
+            }
+            // Always attempted, guarded by its own one-time flag, AFTER the
+            // v0.2.2 pass: a device that already migrated (v0.2.2–v0.2.4
+            // users) skips the block above but still lands on the faucet-yield
+            // defaults, and a pre-v0.2.2 device is walked 2.0 → 10.0 → 90.0
+            // in the right order.
+            migrateV025FaucetYieldDefaults()
+        }
+
+        /**
+         * One-time v0.2.5 "faucet-yield defaults" lift. Devices that already
+         * ran the v0.2.2 migration (or shipped with v0.2.2–v0.2.4) sit on the
+         * old 10 FLOP/day budget and the dormant refill target — enough for
+         * ONE refill cycle per day, far below the live faucet's 100 FLOP/24 h
+         * allowance. Task configs still EXACTLY on a previously-shipped
+         * recommended shape are lifted onto the current recommended config;
+         * anything the user actually customized matches no legacy shape and
+         * is preserved. App-level values still sitting on an old DEFAULT
+         * (indistinguishable from a deliberate choice of that same number —
+         * the accepted trade-off of this design) are bumped the same way.
+         */
+        private suspend fun migrateV025FaucetYieldDefaults() {
+            if (dataStore.data.first()[KEY_MIGRATED_V025] == true) return
             val current = configStore.configs.first()
             TaskId.entries.forEach { task ->
                 val stored = current[task] ?: return@forEach
                 val matchesLegacy =
-                    LEGACY_INTERVALS_V0_2_0[task]?.let { stored == legacyRecommended(task, it) } == true ||
-                        LEGACY_INTERVALS_V0_2_1[task]?.let { stored == legacyRecommended(task, it) } == true
+                    stored == legacyRecommended(task, LEGACY_INTERVALS_V0_2_1.getValue(task)) ||
+                        stored == legacyV022Recommended(task)
                 if (matchesLegacy) {
                     configStore.updateConfig(task) { AutomationDefaults.config(task) }
                 }
             }
             settingsRepository.update { s ->
                 s.copy(
-                    dailySpendBudgetFlop = if (s.dailySpendBudgetFlop == 2.0) 10.0 else s.dailySpendBudgetFlop,
-                    maxSessionEscrowFlop = if (s.maxSessionEscrowFlop == 2.0) 4.0 else s.maxSessionEscrowFlop,
+                    dailySpendBudgetFlop = if (s.dailySpendBudgetFlop == 10.0) 90.0 else s.dailySpendBudgetFlop,
+                    lowBalanceThresholdFlop = if (s.lowBalanceThresholdFlop == 1.0) 2.0 else s.lowBalanceThresholdFlop,
                 )
             }
-            dataStore.edit { it[KEY_MIGRATED] = true }
+            dataStore.edit { it[KEY_MIGRATED_V025] = true }
         }
+
+        /**
+         * The recommended [TaskConfig] shape v0.2.2–v0.2.4 shipped for [task]
+         * (the "keep-alive" defaults: 10 s cadence, 24-op/10 FLOP spending
+         * caps).
+         */
+        private fun legacyV022Recommended(task: TaskId): TaskConfig =
+            TaskConfig(
+                taskId = task,
+                enabled = task in DEFAULT_ENABLED_V0_2_2,
+                intervalSeconds = if (task == TaskId.BACKUP_CHECK || task == TaskId.SDK_WATCH) 7 * 24 * 3600L else 10L,
+                maxRetries = if (task.spending) 2 else 3,
+                retryDelaySeconds = 10L,
+                exponentialBackoff = true,
+                maxDailyOperations = if (task.spending) 24 else 8_640,
+                maxDailySpendFlop = if (task.spending) 10.0 else 0.0,
+                minReserveFlop = if (task.spending) 1.0 else 0.0,
+                priority =
+                    when (task.category) {
+                        TaskCategory.RECOVERY, TaskCategory.PAYMENT -> 8
+                        TaskCategory.FAUCET, TaskCategory.REFILL -> 7
+                        TaskCategory.COMPUTE -> 6
+                        else -> 5
+                    },
+            )
 
         /** The recommended [TaskConfig] a given release shipped for [task]. */
         private fun legacyRecommended(
@@ -79,6 +144,29 @@ class DefaultsUpgrader
 
         companion object {
             private val KEY_MIGRATED = booleanPreferencesKey("defaults_v0_2_2_keep_alive_migrated")
+
+            /** One-time flag for the v0.2.5 faucet-yield defaults lift. */
+            private val KEY_MIGRATED_V025 = booleanPreferencesKey("defaults_v0_2_5_faucet_yield_migrated")
+
+            /** Default-enabled set shipped by v0.2.2–v0.2.4 (identical shapes). */
+            private val DEFAULT_ENABLED_V0_2_2 =
+                setOf(
+                    TaskId.FAUCET_CHECK,
+                    TaskId.FAUCET_CLAIM,
+                    TaskId.FAUCET_STATUS_VERIFY,
+                    TaskId.BALANCE_CHECK,
+                    TaskId.REFILL_CHECK,
+                    TaskId.MINER_DISCOVERY,
+                    TaskId.MINER_SELECTION,
+                    TaskId.MINER_MONITOR,
+                    TaskId.INFERENCE_RUN,
+                    TaskId.SESSION_MONITOR,
+                    TaskId.SETTLEMENT_CHECK,
+                    TaskId.TX_RECOVERY,
+                    TaskId.VOUCHER_SYNC,
+                    TaskId.NETWORK_CHECK,
+                    TaskId.BACKUP_CHECK,
+                )
 
             /** Default-enabled set shipped by every release before v0.2.2. */
             private val LEGACY_DEFAULT_ENABLED =

@@ -44,6 +44,33 @@ class SchedulerEngine
         /** Per-task mutexes preventing overlapping executions of the same task. */
         private val taskLocks = ConcurrentHashMap<TaskId, Mutex>()
 
+        /**
+         * Last log-row message per task — CONSECUTIVE-REPEAT SUPPRESSION. With
+         * every task at the 10 s floor, steady-state rows ("skipped: balance
+         * above threshold", "ok: reward rules unchanged", …) would flood the
+         * activity feed with ~5 400 identical rows per hour and bury the events
+         * that matter. An identical consecutive row carries no new information,
+         * so it is dropped; the task card still shows the live skip state via
+         * its "Last result" line. Manual runs always log (the user asked for
+         * them) and any CHANGED outcome re-arms logging for that task.
+         */
+        private val lastLoggedRow = ConcurrentHashMap<TaskId, String>()
+
+        /** True when this outcome's row should reach the activity feed. */
+        internal fun logRowChanged(
+            taskId: TaskId,
+            message: String,
+            manual: Boolean = false,
+        ): Boolean {
+            if (manual) {
+                lastLoggedRow[taskId] = message
+                return true
+            }
+            if (lastLoggedRow[taskId] == message) return false
+            lastLoggedRow[taskId] = message
+            return true
+        }
+
         /** The effective interval of a task: the configured value clamped to its floor. */
         fun effectiveInterval(config: TaskConfig): Long = config.effectiveIntervalSeconds
 
@@ -222,24 +249,27 @@ class SchedulerEngine
                     }
                     outcome
                 }
-            logDao.insert(
-                AutomationLogEntity(
-                    taskId = taskId.name,
-                    level =
-                        when (outcome) {
-                            is TaskOutcome.Ok -> "OK"
-                            is TaskOutcome.Error -> "ERROR"
-                            is TaskOutcome.Skipped -> "INFO"
-                        },
-                    message =
-                        when (outcome) {
-                            is TaskOutcome.Ok -> outcome.message
-                            is TaskOutcome.Error -> outcome.message
-                            is TaskOutcome.Skipped -> "skipped: ${outcome.reason}"
-                        } + if (manual) " (manual)" else "",
-                    atEpochMs = now(),
-                ),
-            )
+            val messageText =
+                when (outcome) {
+                    is TaskOutcome.Ok -> outcome.message
+                    is TaskOutcome.Error -> outcome.message
+                    is TaskOutcome.Skipped -> "skipped: ${outcome.reason}"
+                } + if (manual) " (manual)" else ""
+            if (logRowChanged(taskId, messageText, manual)) {
+                logDao.insert(
+                    AutomationLogEntity(
+                        taskId = taskId.name,
+                        level =
+                            when (outcome) {
+                                is TaskOutcome.Ok -> "OK"
+                                is TaskOutcome.Error -> "ERROR"
+                                is TaskOutcome.Skipped -> "INFO"
+                            },
+                        message = messageText,
+                        atEpochMs = now(),
+                    ),
+                )
+            }
             if (outcome is TaskOutcome.Error && !manual) maybeNotifyAutoPause(taskId)
             return outcome
         }

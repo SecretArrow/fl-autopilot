@@ -407,13 +407,41 @@ class FaucetTasksTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun refill_balanceAboveThreshold_skips() =
+    fun refill_balanceAboveTarget_skips() =
         runTest {
-            withWallet(5.0) // default lowBalanceThresholdFlop = 1.0
+            withWallet(9.0) // default refillTargetFlop = 8.0
             val outcome = refillTask().execute(context)
             assertTrue(outcome is TaskOutcome.Skipped)
-            assertEquals("balance above threshold", (outcome as TaskOutcome.Skipped).reason)
+            assertEquals("balance above refill target (8 FLOP)", (outcome as TaskOutcome.Skipped).reason)
             assertTrue(faucetRepository.claimCalls.isEmpty())
+        }
+
+    @Test
+    fun refill_belowTargetButAboveReserve_proceedsPastTheBalanceGate() =
+        runTest {
+            // The old threshold-as-trigger semantics left a dead zone
+            // [reserve, reserve+escrow] where sessions were refused but no
+            // refill fired. 4.3 FLOP sits exactly in that old dead zone —
+            // with the target-based trigger it is inside the refill window.
+            withWallet(4.3)
+            faucetRepository.statusFlow.value = testFaucetStatusSnapshot().copy(minimumRefillSpendFlop = 0.5)
+            claimDao.rows.value =
+                listOf(
+                    FaucetClaimEntity(
+                        id = 1,
+                        accountId = "wallet-imported",
+                        address = com.secretarrow.flap.testing.TEST_ADDRESS,
+                        nonce = "n",
+                        signatureHex = "0x",
+                        requestedAtEpochMs = 500L,
+                        outcomeKind = "Granted",
+                        amountFlop = 10,
+                    ),
+                )
+            val outcome = refillTask().execute(context)
+            assertTrue("expected Skipped, got $outcome", outcome is TaskOutcome.Skipped)
+            // The balance gate did NOT skip — the spend-requirement gate spoke.
+            assertTrue((outcome as TaskOutcome.Skipped).reason.startsWith("refill requires"))
         }
 
     @Test

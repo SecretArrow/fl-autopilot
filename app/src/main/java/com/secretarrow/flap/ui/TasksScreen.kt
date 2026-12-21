@@ -249,7 +249,8 @@ private fun TaskCard(
                     result,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    // Full content, wrapped: skip reasons and outcomes must be
+                    // readable in full — never truncated.
                     modifier = Modifier.weight(1f),
                 )
             }

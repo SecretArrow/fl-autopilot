@@ -181,4 +181,50 @@ class SchedulerEngineTest {
                     .contains("automatically"),
             )
         }
+
+    @Test
+    fun `logRowChanged suppresses only identical consecutive rows`() {
+        val engine = engine()
+        assertTrue(engine.logRowChanged(TaskId.BALANCE_CHECK, "skipped: no wallet"))
+        assertFalse(engine.logRowChanged(TaskId.BALANCE_CHECK, "skipped: no wallet"))
+        assertTrue(engine.logRowChanged(TaskId.BALANCE_CHECK, "skipped: other reason"))
+        // Manual runs always log — the user asked for them.
+        assertTrue(engine.logRowChanged(TaskId.BALANCE_CHECK, "skipped: no wallet", manual = true))
+        assertTrue(engine.logRowChanged(TaskId.BALANCE_CHECK, "skipped: no wallet", manual = true))
+    }
+
+    @Test
+    fun `steady-state outcome rows log once until the outcome changes`() =
+        runTest {
+            var outcome: TaskOutcome = TaskOutcome.Skipped("no active sessions")
+            val task = FixedOutcomeTask(TaskId.SESSION_MONITOR) { outcome }
+            val engine = engine(task)
+            configStore.updateState(TaskId.SESSION_MONITOR) { it.copy(nextRunAtEpochMs = 0L) }
+
+            // Three consecutive 10 s runs with the SAME skip reason — the
+            // activity feed keeps one row, not three (at the 10 s floor this
+            // was the "why so many skips" flood).
+            engine.runTick(now = { 1_000L })
+            engine.runTick(now = { 11_000L })
+            engine.runTick(now = { 21_000L })
+            assertEquals(
+                "identical consecutive rows collapse to one",
+                1,
+                logDao.rows.count { it.taskId == TaskId.SESSION_MONITOR.name },
+            )
+
+            // The outcome changes → a new row.
+            outcome = TaskOutcome.Ok("1 session settled")
+            engine.runTick(now = { 31_000L })
+            assertEquals(2, logDao.rows.count { it.taskId == TaskId.SESSION_MONITOR.name })
+
+            // Same Ok again → suppressed.
+            engine.runTick(now = { 41_000L })
+            assertEquals(2, logDao.rows.count { it.taskId == TaskId.SESSION_MONITOR.name })
+
+            // Returning to the previous state is a NEW row (state change).
+            outcome = TaskOutcome.Skipped("no active sessions")
+            engine.runTick(now = { 51_000L })
+            assertEquals(3, logDao.rows.count { it.taskId == TaskId.SESSION_MONITOR.name })
+        }
 }

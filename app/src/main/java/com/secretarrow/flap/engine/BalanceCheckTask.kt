@@ -60,7 +60,11 @@ class BalanceCheckTask
                     )
                 }
                 TaskOutcome.Ok(
-                    "balance ${formatAmount(free)} free / ${formatAmount(reserved)} reserved, nonce ${balance.nonce}",
+                    // No nonce in the message: it changes with every submitted
+                    // extrinsic, which alone would defeat the log's
+                    // consecutive-repeat suppression. The nonce stays visible
+                    // on the Wallet card.
+                    "balance ${formatAmount(free)} free / ${formatAmount(reserved)} reserved",
                     mutated = true,
                 )
             } catch (ce: CancellationException) {

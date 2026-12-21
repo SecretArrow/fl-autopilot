@@ -130,11 +130,26 @@ object AutomationDefaults {
             // Continuous operation: a read-only task at the 10 s floor runs up
             // to 8 640 times per rolling day — capping it at 96 would kill the
             // task after 16 minutes. Spending tasks stay bounded (see below).
-            maxDailyOperations = if (spending) 24 else 8_640,
-            // The agent-refill faucet grants 10 FLOP per rolling 24 h and only
-            // rolls over when funds are spent — the daily spend budget matches
-            // that cycle so "belanja miners" runs continuously by default.
-            maxDailySpendFlop = if (spending) 10.0 else 0.0,
+            maxDailyOperations =
+                when (this) {
+                    // LIVE-TUNED (faucet /limits, 2026-12-21): the agent faucet
+                    // grants up to 100 FLOP per rolling 24 h in 10-FLOP refills
+                    // and live session offers escrow at ~0.44 FLOP — a full
+                    // conversion day is ~190 settled sessions. 192 ops gives
+                    // that loop room to run back-to-back all day.
+                    TaskId.INFERENCE_RUN -> 192
+                    else -> if (spending) 24 else 8_640
+                },
+            // The daily spend budget mirrors the live refill cycle: the faucet
+            // replaces up to 100 FLOP/24 h, so INFERENCE_RUN may recycle up to
+            // 90 FLOP of it per day (margin for fees), keeping the wallet in
+            // the grant→spend→voucher loop the whole day. The aggressive
+            // FARM_SESSION playbook stays tightly bounded (opt-in anyway).
+            maxDailySpendFlop =
+                when (this) {
+                    TaskId.INFERENCE_RUN -> 90.0
+                    else -> if (spending) 10.0 else 0.0
+                },
             minReserveFlop = if (spending) 1.0 else 0.0,
             priority =
                 when (category) {
@@ -150,9 +165,11 @@ object AutomationDefaults {
  * Tasks enabled out of the box — everything the user asked for runs
  * continuously from the first Start: faucet grants (FAUCET_CLAIM),
  * multi-refill, miner discovery/selection/monitor, miner shopping
- * (INFERENCE_RUN — bounded by SpendingGuard, the 10 FLOP daily budget and
- * the 1 FLOP reserve floor), settlement/recovery watching and read-only
- * checks. FARM_SESSION stays opt-in (aggressive playbook).
+ * (INFERENCE_RUN — bounded by SpendingGuard, the daily budget and the
+ * reserve floor), settlement/recovery watching, voucher syncing AND the
+ * reward-rules watch, and the read-only checks. Only two entries stay off:
+ * FARM_SESSION (aggressive opt-in playbook) and SDK_WATCH (no engine is
+ * installed for it — the tick only runs bound engines).
  */
 private val DEFAULT_ENABLED =
     setOf(
@@ -169,6 +186,7 @@ private val DEFAULT_ENABLED =
         TaskId.SETTLEMENT_CHECK,
         TaskId.TX_RECOVERY,
         TaskId.VOUCHER_SYNC,
+        TaskId.VOUCHER_RULES_WATCH,
         TaskId.NETWORK_CHECK,
         TaskId.BACKUP_CHECK,
     )

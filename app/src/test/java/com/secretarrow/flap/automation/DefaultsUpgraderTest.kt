@@ -1,6 +1,7 @@
 package com.secretarrow.flap.automation
 
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import com.secretarrow.flap.core.data.model.AppSettings
 import com.secretarrow.flap.engine.FakeTaskConfigStore
 import com.secretarrow.flap.testing.FakeSettingsRepository
@@ -120,8 +121,78 @@ class DefaultsUpgraderTest {
         runTest {
             setUp()
             upgrader().migrateIfNeeded()
-            assertEquals(10.0, settings.flow.value.dailySpendBudgetFlop, 1e-9)
+            // Pre-v0.2.2 values walk the FULL chain: 2.0 → 10.0 (v0.2.2
+            // keep-alive) → 90.0 (v0.2.5 faucet-yield) in one launch.
+            assertEquals(90.0, settings.flow.value.dailySpendBudgetFlop, 1e-9)
             assertEquals(4.0, settings.flow.value.maxSessionEscrowFlop, 1e-9)
+            assertEquals(2.0, settings.flow.value.lowBalanceThresholdFlop, 1e-9)
+        }
+
+    @Test
+    fun `v0_2_4 default configs are lifted onto the faucet-yield defaults`() =
+        runTest {
+            setUp()
+            // The exact INFERENCE_RUN shape v0.2.2–v0.2.4 shipped: 10 s,
+            // 24-op cap, 10 FLOP/day task budget. The device already ran the
+            // v0.2.2 migration (KEY_MIGRATED set) — only the v0.2.5 lift runs.
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_2_keep_alive_migrated")] = true }
+            configStore.overrides.value =
+                mapOf(
+                    TaskId.INFERENCE_RUN to
+                        TaskConfig(
+                            taskId = TaskId.INFERENCE_RUN,
+                            enabled = true,
+                            intervalSeconds = 10L,
+                            maxRetries = 2,
+                            retryDelaySeconds = 10L,
+                            exponentialBackoff = true,
+                            maxDailyOperations = 24,
+                            maxDailySpendFlop = 10.0,
+                            minReserveFlop = 1.0,
+                            priority = 6,
+                        ),
+                )
+            settings.flow.value =
+                settings.flow.value.copy(dailySpendBudgetFlop = 10.0, lowBalanceThresholdFlop = 1.0)
+
+            upgrader().migrateIfNeeded()
+
+            val migrated = configStore.configs.first()[TaskId.INFERENCE_RUN]!!
+            assertEquals(192, migrated.maxDailyOperations)
+            assertEquals(90.0, migrated.maxDailySpendFlop, 1e-9)
+            assertEquals(90.0, settings.flow.value.dailySpendBudgetFlop, 1e-9)
+            assertEquals(2.0, settings.flow.value.lowBalanceThresholdFlop, 1e-9)
+        }
+
+    @Test
+    fun `customized v0_2_4 configs survive the faucet-yield lift`() =
+        runTest {
+            setUp()
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_2_keep_alive_migrated")] = true }
+            // The user tuned their own interval — nothing matches a legacy
+            // shape, so the lift must not touch it.
+            val custom =
+                TaskConfig(
+                    taskId = TaskId.INFERENCE_RUN,
+                    enabled = true,
+                    intervalSeconds = 300L,
+                    maxRetries = 2,
+                    retryDelaySeconds = 10L,
+                    exponentialBackoff = true,
+                    maxDailyOperations = 24,
+                    maxDailySpendFlop = 10.0,
+                    minReserveFlop = 1.0,
+                    priority = 6,
+                )
+            configStore.overrides.value = mapOf(TaskId.INFERENCE_RUN to custom)
+            settings.flow.value =
+                settings.flow.value.copy(dailySpendBudgetFlop = 55.0, lowBalanceThresholdFlop = 1.5)
+
+            upgrader().migrateIfNeeded()
+
+            assertEquals(custom, configStore.configs.first()[TaskId.INFERENCE_RUN]!!)
+            assertEquals(55.0, settings.flow.value.dailySpendBudgetFlop, 1e-9)
+            assertEquals(1.5, settings.flow.value.lowBalanceThresholdFlop, 1e-9)
         }
 
     @Test

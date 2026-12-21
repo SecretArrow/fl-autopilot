@@ -97,11 +97,17 @@ private data class TopLevelDestination(
     val icon: ImageVector,
 )
 
+/**
+ * Bottom-bar destinations (display order). WALLET FIRST: the wallet is the
+ * root of everything the app does — a fresh install starts on wallet
+ * creation, and returning users check funds before automation. The natural
+ * flow follows the money: Wallet → Dashboard → Tasks → Activity → Settings.
+ */
 private val topLevelDestinations =
     listOf(
+        TopLevelDestination(WalletRoute, "Wallet", Icons.Filled.AccountBalanceWallet),
         TopLevelDestination(DashboardRoute, "Dashboard", Icons.Filled.Dashboard),
         TopLevelDestination(TasksRoute, "Tasks", Icons.Filled.ViewList),
-        TopLevelDestination(WalletRoute, "Wallet", Icons.Filled.AccountBalanceWallet),
         TopLevelDestination(ActivityRoute, "Activity", Icons.Filled.Assessment),
         TopLevelDestination(SettingsRoute, "Settings", Icons.Filled.Settings),
     )
@@ -134,7 +140,12 @@ fun FlRoot(
     deepLinkRoute: String?,
     onDeepLinkConsumed: () -> Unit,
 ) {
-    val backStack = rememberNavBackStack(DashboardRoute)
+    // WALLET FIRST: a fresh install opens on the wallet tab so the very
+    // first thing a new user does is create/import the automation wallet —
+    // every task skips with "no wallet" until it exists. A returning
+    // process restores its persisted tab (rememberNavBackStack is
+    // saveable), so this only shapes new sessions.
+    val backStack = rememberNavBackStack(WalletRoute)
     val assistantVm: AssistantViewModel = hiltViewModel()
     val assistantState by assistantVm.state.collectAsStateWithLifecycle()
     var assistantOpen by remember { mutableStateOf(false) }

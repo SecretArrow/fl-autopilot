@@ -73,6 +73,23 @@ class NetworkCheckTask
     ) : AutomationTask {
         override val taskId: TaskId = TaskId.NETWORK_CHECK
 
+        /**
+         * Last logged health SHAPE ("rpc+faucet+mesh" style signature). At the
+         * 10 s cadence a healthy network would otherwise add ~360 near-duplicate
+         * rows per hour (only the latency digits differ) and drown the activity
+         * feed. A row is written when the shape CHANGES — an endpoint going
+         * offline or recovering is the event the user needs to see; the live
+         * latencies stay visible on the Dashboard's NetworkStrip at all times.
+         */
+        @Volatile
+        private var lastLoggedShape: String? = null
+
+        /** Compact health signature: which endpoints are online + degradation. */
+        private fun shapeOf(health: NetworkHealth): String =
+            health.endpoints.joinToString(",") { ep ->
+                "${ep.endpoint}:${if (ep.online) (if (ep.detail?.startsWith("transient") == true) "degraded" else "on") else "off"}"
+            }
+
         override suspend fun execute(context: TaskContext): TaskOutcome =
             withContext(ioDispatcher) {
                 val nowMs = context.now()
@@ -80,20 +97,26 @@ class NetworkCheckTask
                     val health = probe(nowMs)
                     persist(health, nowMs)
                     monitor.update(health)
-                    logDao.insert(
-                        AutomationLogEntity(
-                            taskId = taskId.name,
-                            level = if (health.allOnline) "OK" else "WARN",
-                            message = describe(health),
-                            atEpochMs = nowMs,
-                        ),
-                    )
+                    val shape = shapeOf(health)
+                    if (shape != lastLoggedShape) {
+                        lastLoggedShape = shape
+                        logDao.insert(
+                            AutomationLogEntity(
+                                taskId = taskId.name,
+                                level = if (health.allOnline) "OK" else "WARN",
+                                message = describe(health),
+                                atEpochMs = nowMs,
+                            ),
+                        )
+                    }
                     if (!health.rpcOnline && !health.faucetOnline && !health.flopmeshOnline) {
                         TaskOutcome.Error("all endpoints unreachable: ${health.endpoints.joinToString { it.detail ?: it.endpoint }}")
-                    } else if (health.allOnline) {
-                        TaskOutcome.Ok(describe(health), mutated = true)
                     } else {
-                        TaskOutcome.Ok("${describe(health)} (degraded)", mutated = true)
+                        // STABLE message (no latencies/head): the scheduler's
+                        // consecutive-repeat suppression keeps steady-state runs
+                        // out of the activity feed, so the digits stay on the
+                        // Dashboard NetworkStrip where they belong.
+                        TaskOutcome.Ok(summaryOf(health), mutated = true)
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -255,6 +278,21 @@ class NetworkCheckTask
                 }
             val head = health.headBlock?.let { " · head $it" } ?: ""
             return "${parts.joinToString(" · ")}$head"
+        }
+
+        /**
+         * Latency-free, STABLE outcome summary ("all endpoints online" /
+         * "degraded — online: faucet, flopmesh") — identical while the health
+         * shape is unchanged, so the scheduler's log suppression can drop the
+         * repeats. Full evidence (latencies, head, node) stays on the strip.
+         */
+        private fun summaryOf(health: NetworkHealth): String {
+            val online = health.endpoints.filter { it.online }.map { it.endpoint }
+            return when {
+                health.allOnline -> "all endpoints online"
+                online.isEmpty() -> "no endpoints online"
+                else -> "degraded — online: ${online.joinToString(", ")}"
+            }
         }
 
         private companion object {

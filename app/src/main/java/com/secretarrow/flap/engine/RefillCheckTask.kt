@@ -28,8 +28,14 @@ import kotlinx.coroutines.flow.first
  * same eligibility-first, spend-locked path as FAUCET_CLAIM. Gates, in order:
  *
  * 1. wallet exists (else Skipped("no wallet"));
- * 2. free balance below the user's lowBalanceThresholdFlop (else Skipped(
- *    "balance above threshold") — no pointless claims);
+ * 2. free balance below the user's refillTargetFlop (else Skipped("balance
+ *    above refill target") — no pointless claims). The TARGET — not the
+ *    low-balance reserve — is the trigger: the reserve (lowBalanceThreshold-
+ *    Flop) is what SpendingGuard keeps AFTER a session escrow, and triggering
+ *    the refill at the reserve itself left a dead zone [reserve, reserve+
+ *    escrow] where sessions were refused but no refill fired. Triggering at
+ *    the higher target tops the wallet up while it can still fund sessions,
+ *    so the spend→voucher loop never stalls waiting for a grant;
  * 3. daily refill cap (settings.maxDailyRefills): granted faucet claims
  *    counted since the start of the current UTC day (faucet_claim rows are
  *    the honest per-grant audit trail);
@@ -63,11 +69,13 @@ class RefillCheckTask
                         ?: return TaskOutcome.Skipped("no wallet")
                 val settings = settingsRepository.settings.first()
 
-                // Gate 1: is a refill needed at all?
+                // Gate 1: is a refill needed at all? Trigger at the TARGET —
+                // see the class doc: the reserve alone left a dead zone where
+                // sessions were refused but no refill fired.
                 val free = account.balance?.freeFlop?.toDoubleOrNull()
-                val threshold = settings.lowBalanceThresholdFlop
-                if (free != null && free >= threshold) {
-                    return TaskOutcome.Skipped("balance above threshold")
+                val target = settings.refillTargetFlop
+                if (free != null && free >= target) {
+                    return TaskOutcome.Skipped("balance above refill target (${formatMinimum(target)} FLOP)")
                 }
 
                 // Gate 2: daily refill cap (faucet_claim Granted rows since UTC day start).

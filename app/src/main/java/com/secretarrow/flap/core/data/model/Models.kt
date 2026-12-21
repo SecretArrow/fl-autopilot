@@ -268,11 +268,31 @@ data class AppSettings(
      * FLOP Testnet chain). Null/blank = the verified default endpoint.
      */
     val customRpcUrl: String? = null,
-    /** FLOP the wallet may spend per day across all automation (global budget). */
-    val dailySpendBudgetFlop: Double = 10.0,
-    /** Wallet balance below which automation pauses spending tasks. */
-    val lowBalanceThresholdFlop: Double = 1.0,
-    /** Target balance the refill automation tries to reach (≤ max reserve). */
+    /**
+     * FLOP the wallet may spend per day across all automation (global budget).
+     * Default 90 = the live agent faucet's rolling 24 h cap (100 FLOP — 10-FLOP
+     * refills, verified against /limits 2026-12-21) minus a safety margin: the
+     * wallet can convert essentially the whole faucet allowance into settled
+     * compute (and therefore vouchers) every day without ever being able to
+     * overspend what the faucet can replace.
+     */
+    val dailySpendBudgetFlop: Double = 90.0,
+    /**
+     * Wallet balance below which automation pauses spending tasks (the
+     * SpendingGuard reserve floor). Kept low on purpose: the refill TRIGGER
+     * is [refillTargetFlop], which sits above the escrow cost of one session
+     * so the spend loop never stalls in the old [reserve, reserve+escrow]
+     * dead zone. 2.0 keeps a fee buffer when the daily faucet allowance is
+     * exhausted without draining toward zero.
+     */
+    val lowBalanceThresholdFlop: Double = 2.0,
+    /**
+     * Target balance the refill automation tries to reach (≤ max reserve).
+     * NOW ACTUALLY USED: REFILL_CHECK triggers when the free balance drops
+     * below this target — the setting was stored and editable but never read
+     * before v0.2.5. 8.0 comfortably funds several sessions above the reserve
+     * floor, so a 10-FLOP refill lands while the loop keeps running.
+     */
     val refillTargetFlop: Double = 8.0,
     /**
      * Hard cap on automatic refills per day (claims still respect faucet

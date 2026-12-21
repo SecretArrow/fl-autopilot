@@ -41,8 +41,11 @@ class FaucetCheckTask
                     )
                 }
                 val snapshot = faucetRepository.refreshStatus()
-                val pools = snapshot.ordinaryStarterPool?.remainingFlop ?: snapshot.balanceFlop
-                TaskOutcome.Ok("faucet status refreshed (pools $pools FLOP, cooldown ${snapshot.cooldownSeconds}s)")
+                // STABLE message: the pool's remaining FLOP changes with every
+                // OTHER user's claim (~1 row/10 s otherwise); the log row only
+                // needs to say the refresh worked. Live pool numbers stay in
+                // the Faucet screen.
+                TaskOutcome.Ok("faucet status refreshed (cooldown ${snapshot.cooldownSeconds}s)")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {

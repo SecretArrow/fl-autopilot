@@ -682,7 +682,8 @@ fun LogRow(
                 body,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                // Full message, wrapped — activity rows must never truncate
+                // the reason an event happened.
             )
         }
         Text(

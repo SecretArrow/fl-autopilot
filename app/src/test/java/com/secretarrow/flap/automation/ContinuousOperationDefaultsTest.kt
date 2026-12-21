@@ -15,6 +15,13 @@ import org.junit.Test
  *    (10 FLOP per rolling 24 h, spend-gated rollover);
  *  - FAUCET_CLAIM / INFERENCE_RUN being disabled by default meant the two
  *    core money tasks never ran until toggled manually.
+ *
+ * FAUCET-YIELD defaults (v0.2.5, live-tuned against faucet /limits
+ * 2026-12-21): the agent faucet grants up to 100 FLOP per rolling 24 h in
+ * 10-FLOP refills and live offers escrow at ~0.44 FLOP, so the defaults let
+ * INFERENCE_RUN recycle the whole allowance into settled compute (and
+ * therefore vouchers) — 192 ops/day and a 90 FLOP/day task+global budget —
+ * while the aggressive FARM_SESSION playbook stays tightly bounded.
  */
 class ContinuousOperationDefaultsTest {
     @Test
@@ -24,6 +31,10 @@ class ContinuousOperationDefaultsTest {
         assertTrue(AutomationDefaults.config(TaskId.REFILL_CHECK).enabled)
         assertTrue(AutomationDefaults.config(TaskId.TX_RECOVERY).enabled)
         assertTrue(AutomationDefaults.config(TaskId.SETTLEMENT_CHECK).enabled)
+        // Everything with an installed engine is on by default — only the
+        // opt-in farm playbook and the engine-less SDK watch stay off.
+        assertTrue(AutomationDefaults.config(TaskId.VOUCHER_RULES_WATCH).enabled)
+        assertFalse(AutomationDefaults.config(TaskId.SDK_WATCH).enabled)
     }
 
     @Test
@@ -45,9 +56,17 @@ class ContinuousOperationDefaultsTest {
     }
 
     @Test
-    fun `spending tasks run continuously but bounded`() {
+    fun `inference shopping converts the whole faucet allowance by default`() {
+        val config = AutomationDefaults.config(TaskId.INFERENCE_RUN)
+        assertEquals(192, config.maxDailyOperations)
+        assertEquals(90.0, config.maxDailySpendFlop, 1e-9)
+        assertEquals(1.0, config.minReserveFlop, 1e-9)
+    }
+
+    @Test
+    fun `other spending tasks stay tightly bounded`() {
         TaskId.entries
-            .filter { it.spending }
+            .filter { it.spending && it != TaskId.INFERENCE_RUN }
             .forEach { task ->
                 val config = AutomationDefaults.config(task)
                 assertEquals(24, config.maxDailyOperations)
@@ -57,9 +76,22 @@ class ContinuousOperationDefaultsTest {
     }
 
     @Test
-    fun `app-level budget matches the faucet refill cycle`() {
+    fun `app-level budget mirrors the live 24h faucet cap`() {
         val settings = AppSettings()
-        assertEquals(10.0, settings.dailySpendBudgetFlop, 1e-9)
+        assertEquals(90.0, settings.dailySpendBudgetFlop, 1e-9)
         assertEquals(4.0, settings.maxSessionEscrowFlop, 1e-9)
+    }
+
+    @Test
+    fun `the refill trigger sits above the reserve floor`() {
+        // The refill TRIGGER (target) must exceed the spend RESERVE by at
+        // least one session escrow, otherwise the wallet can stall in the
+        // dead zone [reserve, reserve+escrow] where sessions are refused but
+        // no refill fires.
+        val settings = AppSettings()
+        assertTrue(
+            "refill target ${settings.refillTargetFlop} must exceed reserve ${settings.lowBalanceThresholdFlop} + escrow ${settings.maxSessionEscrowFlop}",
+            settings.refillTargetFlop > settings.lowBalanceThresholdFlop + settings.maxSessionEscrowFlop * 0.5,
+        )
     }
 }

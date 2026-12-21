@@ -16,6 +16,7 @@ import com.secretarrow.flap.service.BatteryStatusMonitor
 import com.secretarrow.flap.service.ServiceController
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -198,6 +199,26 @@ class DashboardViewModel
             refreshStats()
             viewModelScope.launch {
                 runCatching { recoveryCenter.refresh() }
+            }
+            // AUTO-REFRESH: the stat tiles must always show the CURRENT
+            // numbers, not whatever was true when the screen was opened.
+            // While the Dashboard is visible, re-aggregate the suspend-only
+            // counters every 10 s (matching the automation cadence) and
+            // re-rank the live miner pool + recovery queue on a slower 30 s
+            // cadence. The loop lives on viewModelScope: leaving the tab
+            // disposes the entry and cancels it, so nothing spins in the
+            // background.
+            viewModelScope.launch {
+                var tick = 0L
+                while (true) {
+                    delay(10_000)
+                    stats.value = runCatching { statsAggregator.snapshot() }.getOrDefault(stats.value)
+                    if (tick % 3 == 0L) {
+                        runCatching { minerSelector.selectPoolNow() }
+                        runCatching { recoveryCenter.refresh() }
+                    }
+                    tick++
+                }
             }
         }
 

@@ -304,7 +304,8 @@ private fun ClaimRow(record: ClaimRecord) {
                 detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
+                // Full detail, wrapped — claim refusals and receipts must be
+                // readable in full, never truncated.
             )
         }
         if (record.reconciled) {
