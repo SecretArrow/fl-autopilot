@@ -37,7 +37,12 @@ class SessionMonitorTaskTest {
 
     private fun context(now: Long = 1_000_000L): TaskContext = TaskContext(walletAddress = TEST_ADDRESS, spendLock = FakeSpendLock(), now = { now })
 
-    /** The single active session row as its model. */
+    /**
+     * The single active session row as its model. Fixtures seed a STABLE id:
+     * the fake's upsert has Room semantics — an auto id of 0 would make every
+     * monitor transition APPEND a row instead of replacing, so `single()`
+     * would see two rows.
+     */
     private fun activeSession() =
         sessionDao.rows.value
             .single()
@@ -52,18 +57,21 @@ class SessionMonitorTaskTest {
                         status = SessionStatus.RUNNING,
                         escrowFlop = 2.8,
                         boughtAtEpochMs = 900_000L,
+                        id = 1L,
                     ),
                 )
-            // Baseline banked total 1.0, live total 1.000001 → delta 1e-6 —
-            // the OLD rule needed 0.5 × 2.8 = 1.4 FLOP and never fired.
+            // Baseline banked total 1.0, live total 1.00001 → delta 1e-5 —
+            // comfortably above the 1e-6 evidence floor (1.000001 − 1.0 dips
+            // a hair BELOW 1e-6 in double math) and still far under the old
+            // rule's unreachable 0.5 × 2.8 = 1.4 FLOP.
             voucherDao.rows.value = listOf(confirmedVoucher(amountFlop = 1.0, seenAtEpochMs = 50_000L))
-            mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 1.000001, streams = null, head = 100, raw = "{}")
+            mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 1.00001, streams = null, head = 100, raw = "{}")
 
             val outcome = task.execute(context())
 
             assertTrue(outcome is TaskOutcome.Ok)
             assertEquals(SessionStatus.SETTLED, activeSession().status)
-            assertEquals(1e-6, activeSession().voucherDeltaFlop ?: 0.0, 1e-12)
+            assertEquals(1e-5, activeSession().voucherDeltaFlop ?: 0.0, 1e-9)
             assertTrue((outcome as TaskOutcome.Ok).message.contains("settled"))
         }
 
@@ -72,8 +80,10 @@ class SessionMonitorTaskTest {
         runTest {
             sessionDao.rows.value =
                 listOf(
-                    sessionEntity(status = SessionStatus.PENDING, boughtAtEpochMs = 900_000L),
+                    sessionEntity(status = SessionStatus.PENDING, boughtAtEpochMs = 900_000L, id = 1L),
                 )
+            // The banked baseline EQUALS the live total — nothing moved.
+            voucherDao.rows.value = listOf(confirmedVoucher(amountFlop = 1.0, seenAtEpochMs = 50_000L))
             mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 1.0, streams = null, head = 100, raw = "{}")
 
             val outcome = task.execute(context())
@@ -88,7 +98,7 @@ class SessionMonitorTaskTest {
         runTest {
             // Bought 300 s ago; the offer is no longer listed (the fake has no
             // offers) → the default EXPIRE applies and must be 300 s now.
-            sessionDao.rows.value = listOf(sessionEntity(status = SessionStatus.RUNNING, boughtAtEpochMs = 0L))
+            sessionDao.rows.value = listOf(sessionEntity(status = SessionStatus.RUNNING, boughtAtEpochMs = 0L, id = 1L))
             mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 0.0, streams = null, head = 100, raw = "{}")
 
             val outcome = task.execute(context(now = 300_000L))
@@ -102,7 +112,7 @@ class SessionMonitorTaskTest {
         runTest {
             // The live mailbox advertises 1200–5000 s durations; the monitor
             // must still expire at the 300 s cap so INFERENCE_RUN can buy again.
-            sessionDao.rows.value = listOf(sessionEntity(offerId = "offer-long", status = SessionStatus.RUNNING, boughtAtEpochMs = 0L))
+            sessionDao.rows.value = listOf(sessionEntity(offerId = "offer-long", status = SessionStatus.RUNNING, boughtAtEpochMs = 0L, id = 1L))
             mesh.offersResult = listOf(offer("offer-long", TEST_ADDRESS, minEscrowFlop = 0.1, maxDurationSec = 5000))
             mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 0.0, streams = null, head = 100, raw = "{}")
 
@@ -114,7 +124,7 @@ class SessionMonitorTaskTest {
     @Test
     fun `a shorter offer duration still expires earlier, honestly`() =
         runTest {
-            sessionDao.rows.value = listOf(sessionEntity(offerId = "offer-short", status = SessionStatus.RUNNING, boughtAtEpochMs = 0L))
+            sessionDao.rows.value = listOf(sessionEntity(offerId = "offer-short", status = SessionStatus.RUNNING, boughtAtEpochMs = 0L, id = 1L))
             mesh.offersResult = listOf(offer("offer-short", TEST_ADDRESS, minEscrowFlop = 0.1, maxDurationSec = 60))
             mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 0.0, streams = null, head = 100, raw = "{}")
 
@@ -126,7 +136,7 @@ class SessionMonitorTaskTest {
     @Test
     fun `a session younger than the cap stays running when nothing moved`() =
         runTest {
-            sessionDao.rows.value = listOf(sessionEntity(status = SessionStatus.RUNNING, boughtAtEpochMs = 60_000L))
+            sessionDao.rows.value = listOf(sessionEntity(status = SessionStatus.RUNNING, boughtAtEpochMs = 60_000L, id = 1L))
             mesh.voucherSummaryResult = MeshVoucherSummary(totalFlop = 0.0, streams = null, head = 100, raw = "{}")
 
             task.execute(context(now = 200_000L))

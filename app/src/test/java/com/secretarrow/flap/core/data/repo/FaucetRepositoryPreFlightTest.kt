@@ -293,7 +293,7 @@ class FaucetRepositoryPreFlightTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        bridge = RecordingBridge(FaucetClientV2(FlHttp(), faucetUrl = server.url("/").toString()))
+        bridge = RecordingBridge(FaucetClientV2(FlHttp(), faucetUrl = server.url("/").toString().trimEnd('/')))
         walletRepository = FakeWalletRepository()
         walletDao = FakeWalletDao()
         claimDao = FakeFaucetClaimDao()
@@ -390,7 +390,9 @@ class FaucetRepositoryPreFlightTest {
         runTest {
             val accountId = withEligibleWallet()
             // Prime the cache with an OPEN snapshot, then the faucet turns busy.
+            // (The refresh itself consumes one /limits response — enqueue it.)
             repository.refreshStatus()
+            enqueueLimits(openLimits)
             enqueueLimits(busyLimits)
 
             val record = repository.claim(accountId, autoTriggered = true)

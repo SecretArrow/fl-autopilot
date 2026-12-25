@@ -198,8 +198,8 @@ class InferenceRunTaskTest {
                 tokens >= INFERENCE_WORK_ORDER_TARGET_TOKENS.toInt(),
             )
             assertEquals(
-                "the target IS the farm calibration minus the completion reserve",
-                FarmMath.WORK_ORDER_PROMPT_TOKENS - 8_192L,
+                "the target is the qwen3-class context (40,960) minus the full 8,192-token completion reserve",
+                40_960L - 8_192L,
                 INFERENCE_WORK_ORDER_TARGET_TOKENS,
             )
             // At this size the G_n estimate reaches the farm-calibrated

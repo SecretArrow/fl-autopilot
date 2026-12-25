@@ -551,7 +551,7 @@ class FaucetTasksTest {
     // ------------------------------------------------------------------
 
     @Test
-    fun balanceCheck_refreshCalledAndReportsFreeReservedNonce() =
+    fun balanceCheck_refreshCalledAndReportsFreeReserved() =
         runTest {
             withWallet(10.0)
             walletRepository.nextBalance =
@@ -561,7 +561,10 @@ class FaucetTasksTest {
             assertTrue("expected Ok, got $outcome", outcome is TaskOutcome.Ok)
             val ok = outcome as TaskOutcome.Ok
             assertTrue(ok.message, ok.message.contains("7.5 free"))
-            assertTrue(ok.message, ok.message.contains("nonce"))
+            // No nonce in the message by design (it changes with every
+            // submitted extrinsic and defeats the consecutive-repeat
+            // suppression); the nonce stays visible on the Wallet card.
+            assertTrue(ok.message, ok.message.contains("0.25 reserved"))
             assertTrue(ok.mutated)
         }
 
