@@ -48,7 +48,9 @@ import kotlinx.serialization.json.Json
  *   itself is owned by the multi-wallet store) caches the cooldown window,
  *   lifetime grant total and the local refill estimate.
  *
- * Pipeline of [claim]: chain-identity check → local eligibility → sr25519
+ * Pipeline of [claim]: chain-identity check → fresh /limits pre-flight
+ * (see the PRE-FLIGHT note in the body — a busy faucet never even gets the
+ * POST) → local eligibility → sr25519
  * signature over `flop-faucet-agent/v1|<D10 genesis>|<address>|<nonce>` →
  * POST → persist the [ClaimRecord] → update the wallet claim state → activity
  * log → schedule a follow-up (Retry-After / nextEligibleAt) through
@@ -139,12 +141,19 @@ class FaucetRepositoryImpl
                     if (chain.network != NETWORK_TESTNET || !chain.genesisHash.equals(FlConstants.D10_GENESIS_HASH, ignoreCase = true)) {
                         throw FlCoreException("Faucet chain identity mismatch")
                     }
-                    val eligibility =
-                        run {
-                            // Same staleness rule as claimEligibility: never gate
-                            // a claim on a day-old snapshot.
-                            eligibility(account, currentSnapshot())
-                        }
+                    // PRE-FLIGHT (live-tuned 2026-12-25): force a FRESH
+                    // /limits read before every POST — the signing hold and
+                    // the queue-accepting flag change every ~30 s, so the
+                    // 15-min staleness window is far too wide (live evidence:
+                    // 4/4 claim POSTs were shed pre-origin and the flags
+                    // predicted every one; the GET is CF-cached, ≤50–200 ms).
+                    // The eligibility rules below then refuse locally on
+                    // `signingHeld` / `queue.accepting == false` WITHOUT any
+                    // POST — eligibility is kept and the next task tick
+                    // re-checks. A failed refresh keeps the last snapshot
+                    // (the server re-checks every rule anyway).
+                    runCatching { refreshStatus() }
+                    val eligibility = eligibility(account, currentSnapshot())
                     if (!eligibility.eligible) {
                         val record = refusedLocally(account, eligibility.reason)
                         // A local refusal must never stop the auto-claim loop:
@@ -640,6 +649,16 @@ class FaucetRepositoryImpl
                             newerState != null -> newerState.nextEligibleAtEpochMs
                             granted -> record.requestedAtEpochMs + (snapshot?.cooldownSeconds ?: 0L) * MILLIS_PER_SECOND
                             result.reason == AGENT_DAILY_CAP -> result.nextEligibleAtEpochMs
+                            // Live-tuned (2026-12-25): a `faucet_busy` refusal
+                            // pins the wallet's next-eligible window at
+                            // now + max(2×Retry-After, 5 min), DOUBLING per
+                            // consecutive busy outcome (capped at 60 min) — the
+                            // raw Retry-After (22–36 s observed) re-POSTs into a
+                            // queue that drains in minutes-to-hours. Any
+                            // non-busy outcome breaks the trailing busy run and
+                            // resets the factor (derived from the claim history
+                            // itself — see [trailingBusyOutcomes]).
+                            isBusyRefusal(result) -> record.requestedAtEpochMs + busyBackoffMs(result)
                             else -> null
                         },
                     lifetimeGrantedFlop = (previous?.lifetimeGrantedFlop ?: 0L) + grantedAmount,
@@ -669,6 +688,35 @@ class FaucetRepositoryImpl
                 freeFlop == null -> null
                 else -> previous.lifetimeGrantedFlop - freeFlop >= (snapshot?.minimumRefillSpendFlop ?: DEFAULT_MIN_REFILL_SPEND_FLOP)
             }
+
+        // ------------------------------------------------------------------
+        // faucet_busy backoff (live-tuned 2026-12-25)
+        // ------------------------------------------------------------------
+
+        /** A definitive `faucet_busy` refusal (the reason field is protocol-stable). */
+        private fun isBusyRefusal(result: FaucetClaimV2Result): Boolean = result.kind == ClaimOutcomeKind.Refused && result.reason == REASON_FAUCET_BUSY
+
+        /**
+         * Backoff after a busy refusal: `max(2 × Retry-After, 5 min)` doubled
+         * per CONSECUTIVE busy outcome (this one included), capped at 60 min.
+         * The trailing run is read from the persisted claim history — the
+         * just-persisted busy row is the newest, so the count is ≥ 1, and any
+         * non-busy outcome (granted, other refusal, local refusal) breaks the
+         * run and resets the factor on the next busy outcome.
+         */
+        private suspend fun busyBackoffMs(result: FaucetClaimV2Result): Long {
+            val retryAfterMs = (result.retryAfterSeconds ?: 0L) * MILLIS_PER_SECOND
+            val base = maxOf(BUSY_BACKOFF_MIN_MS, 2L * retryAfterMs)
+            val consecutive = trailingBusyOutcomes().coerceAtLeast(1)
+            val factor = 1L shl (consecutive - 1).coerceAtMost(MAX_BACKOFF_POWER)
+            return (base * factor).coerceAtMost(BUSY_BACKOFF_MAX_MS)
+        }
+
+        /** Length of the trailing run of busy refusals in the claim history (newest first). */
+        private suspend fun trailingBusyOutcomes(): Int {
+            val history = claimDao.observeAll().first()
+            return history.takeWhile { it.outcomeKind == ClaimOutcomeKind.Refused.name && it.reason == REASON_FAUCET_BUSY }.size
+        }
 
         /**
          * Human activity-log detail for one POST outcome. The live success
@@ -735,6 +783,18 @@ class FaucetRepositoryImpl
             private const val LOCAL_REFUSAL_REASON = "local_ineligible"
             private const val STALE_REASON = "stale"
             private const val AGENT_DAILY_CAP = "agent_daily_cap"
+
+            /** Protocol-stable refusal reason for a pre-origin capacity shed. */
+            private const val REASON_FAUCET_BUSY = "faucet_busy"
+
+            /** First busy backoff floor: 5 minutes (queue drain is minutes-to-hours, never seconds). */
+            private const val BUSY_BACKOFF_MIN_MS = 5L * 60 * 1_000
+
+            /** Busy backoff ceiling: 60 minutes. */
+            private const val BUSY_BACKOFF_MAX_MS = 60L * 60 * 1_000
+
+            /** Doubling exponent cap (2^6 × 5 min ≫ 60 min, so the ceiling binds first). */
+            private const val MAX_BACKOFF_POWER = 6
             private const val DEFAULT_IP_GRANTS_PER_DAY = 3
             private const val DEFAULT_MIN_REFILL_SPEND_FLOP = 0.5
             private const val MILLIS_PER_SECOND = 1_000L

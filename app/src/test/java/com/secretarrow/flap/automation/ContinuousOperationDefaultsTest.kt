@@ -18,10 +18,16 @@ import org.junit.Test
  *
  * FAUCET-YIELD defaults (v0.2.5, live-tuned against faucet /limits
  * 2026-12-21): the agent faucet grants up to 100 FLOP per rolling 24 h in
- * 10-FLOP refills and live offers escrow at ~0.44 FLOP, so the defaults let
- * INFERENCE_RUN recycle the whole allowance into settled compute (and
- * therefore vouchers) — 192 ops/day and a 90 FLOP/day task+global budget —
- * while the aggressive FARM_SESSION playbook stays tightly bounded.
+ * 10-FLOP refills, so the defaults let INFERENCE_RUN recycle the whole
+ * allowance into settled compute (and therefore vouchers) — a 90 FLOP/day
+ * task+global budget — while every spending task stays bounded.
+ *
+ * VOUCHER-YIELD defaults (v0.2.6, live-tuned 2026-12-25): the INFERENCE_RUN op
+ * cap rises to 288 — at the live 2.8 FLOP cheapest-escrow the 90 FLOP/day
+ * spend cap binds first, so the op cap only matters when cheap offers return
+ * — and the farm playbook (MESH_GATEWAY lane wired end-to-end, highest
+ * voucher/session) runs out of the box behind its own mailbox gates and
+ * 10 FLOP/day task budget.
  */
 class ContinuousOperationDefaultsTest {
     @Test
@@ -32,14 +38,19 @@ class ContinuousOperationDefaultsTest {
         assertTrue(AutomationDefaults.config(TaskId.TX_RECOVERY).enabled)
         assertTrue(AutomationDefaults.config(TaskId.SETTLEMENT_CHECK).enabled)
         // Everything with an installed engine is on by default — only the
-        // opt-in farm playbook and the engine-less SDK watch stay off.
+        // engine-less SDK watch stays off.
         assertTrue(AutomationDefaults.config(TaskId.VOUCHER_RULES_WATCH).enabled)
         assertFalse(AutomationDefaults.config(TaskId.SDK_WATCH).enabled)
     }
 
     @Test
-    fun `the aggressive farm playbook stays opt-in`() {
-        assertFalse(AutomationDefaults.config(TaskId.FARM_SESSION).enabled)
+    fun `the farm playbook runs out of the box`() {
+        // v0.2.6: the MESH_GATEWAY lane is wired end-to-end (DI binds
+        // FarmStrategyTask; SessionRunnerTest/FarmPlannerTest cover the run),
+        // and 0.1–0.5 FLOP mailbox offers exist live — the lane stays behind
+        // its own mailbox gates (escrow ≤0.5, duration ≥1200 s) and the
+        // SpendingGuard budgets.
+        assertTrue(AutomationDefaults.config(TaskId.FARM_SESSION).enabled)
     }
 
     @Test
@@ -58,7 +69,7 @@ class ContinuousOperationDefaultsTest {
     @Test
     fun `inference shopping converts the whole faucet allowance by default`() {
         val config = AutomationDefaults.config(TaskId.INFERENCE_RUN)
-        assertEquals(192, config.maxDailyOperations)
+        assertEquals(288, config.maxDailyOperations)
         assertEquals(90.0, config.maxDailySpendFlop, 1e-9)
         assertEquals(1.0, config.minReserveFlop, 1e-9)
     }

@@ -44,9 +44,11 @@ import kotlinx.coroutines.withContext
  *    `chainStatus = "Finalized"`.
  *
  * No delta → nothing is claimed: the outcome stays "N sessions still
- * unsettled" and the next pass re-checks. Sessions already EXPIRED are also
- * re-checked here (late settlement is common when the indexer lags); a late
- * delta settles them the same way.
+ * unsettled" and the next pass re-checks. Sessions are candidates while
+ * PENDING/RUNNING (`SessionDao.active()`); once the monitor marks a row
+ * EXPIRED (300 s cap) it leaves this lane, and any late voucher delta is
+ * banked by [VoucherSyncTask] from the on-chain ledger — attribution to the
+ * session row is lost, the FLOP is not.
  */
 @Singleton
 class SettlementCheckTask

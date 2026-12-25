@@ -28,18 +28,25 @@ import kotlinx.coroutines.withContext
  *    compared against the last CONFIRMED voucher total recorded in the
  *    voucher ledger (`VoucherDao.lastConfirmedTotal` — the same baseline
  *    [SettlementCheckTask] uses). When the wallet's total voucher moved by at
- *    least 50 % of the session escrow since that baseline, the session is
- *    marked SETTLED with the observed delta — otherwise it stays RUNNING and
- *    the message says exactly that. Definitive settlement bookkeeping
- *    (voucher record + transaction finalization) belongs to
- *    [SettlementCheckTask].
- *  - **EXPIRED**: when the offer's advertised `maxDurationSec` (default
- *    [DEFAULT_MAX_DURATION_SEC] when unknown) has fully elapsed since the
- *    buy, the monitor gives up waiting — the session row moves to EXPIRED so
- *    the concurrency gate in [InferenceRunTask] re-opens. The escrow is NOT
- *    lost: flopmesh settles completed sessions on-chain, so the recovery
- *    lane (TX_RECOVERY) and [SettlementCheckTask] keep re-checking expired
- *    sessions for a late voucher delta before any FAILED bookkeeping.
+ *    least [MIN_DELTA_FLOP] (1e-6 — one wei-scale ledger movement, the SAME
+ *    delta rule [SettlementCheckTask] and [VoucherSyncTask] bank) since that
+ *    baseline, the session is marked SETTLED with the observed delta —
+ *    otherwise it stays RUNNING and the message says exactly that. The old
+ *    `0.5 × escrow` ratio rule was mathematically unreachable for the live
+ *    protocol: a voucher is `min(paid, G_n × 2e-8)` and the G_n side caps a
+ *    session at ≈0.04–0.15 FLOP while live escrows sit at 2.8+ FLOP — no
+ *    delta could ever clear half of them, so every session idled to expiry.
+ *    Definitive settlement bookkeeping (voucher record + transaction
+ *    finalization) belongs to [SettlementCheckTask].
+ *  - **EXPIRED**: when the session is older than [SESSION_EXPIRE_CAP_SEC]
+ *    (300 s; the offer's own `maxDurationSec` only when it is SHORTER — a
+ *    listed mailbox offer advertising 1200–5000 s must not pin the
+ *    single-session buy gate shut for that long), the monitor gives up
+ *    waiting — the session row moves to EXPIRED so the concurrency gate in
+ *    [InferenceRunTask] re-opens and the throughput loop continues. The
+ *    escrow is NOT lost: flopmesh settles completed sessions on-chain, so
+ *    the recovery lane (TX_RECOVERY), [SettlementCheckTask] and
+ *    [VoucherSyncTask] keep banking any late voucher delta after expiry.
  */
 @Singleton
 class SessionMonitorTask
@@ -77,8 +84,12 @@ class SessionMonitorTask
             val movedFlop = summary?.let { it.totalFlop - (baseline ?: 0.0) }?.takeIf { it > 0 }
 
             for (session in active) {
-                val maxDurationMs = (offerDurationOrNull(session.offerId) ?: DEFAULT_MAX_DURATION_SEC) * 1000L
-                val expiredByDuration = now - session.boughtAtEpochMs >= maxDurationMs
+                // The give-up timer: never longer than the 300 s cap — a
+                // listed offer advertising e.g. 1200–5000 s (live mailbox
+                // durations) must not hold the single-session gate shut; a
+                // SHORTER offer duration still expires earlier, honestly.
+                val maxDurationSec = minOf(offerDurationOrNull(session.offerId) ?: DEFAULT_MAX_DURATION_SEC, SESSION_EXPIRE_CAP_SEC)
+                val expiredByDuration = now - session.boughtAtEpochMs >= maxDurationSec * 1000L
 
                 when {
                     // Duration fully elapsed — monitor gives up; recovery re-checks.
@@ -89,7 +100,7 @@ class SessionMonitorTask
 
                     // Voucher movement visible vs. the ledger baseline — settle
                     // honestly with the observed delta (evidence-based only).
-                    movedFlop != null && movedFlop >= session.escrowFlop * VOUCHER_EVIDENCE_RATIO -> {
+                    movedFlop != null && movedFlop >= MIN_DELTA_FLOP -> {
                         sessionDao.upsert(
                             session
                                 .copy(
@@ -146,9 +157,20 @@ class SessionMonitorTask
 
         private companion object {
             /** Protocol-typical session duration when the offer is no longer listed. */
-            const val DEFAULT_MAX_DURATION_SEC = 900
+            const val DEFAULT_MAX_DURATION_SEC = 300
 
-            /** Voucher movement (relative to escrow) that counts as completion evidence. */
-            const val VOUCHER_EVIDENCE_RATIO = 0.5
+            /**
+             * Hard cap on the EXPIRE give-up timer: the single-session buy gate
+             * reopens at ≤300 s so the spend→settle loop keeps cycling (the
+             * old 900 s default idled every session to expiry because the
+             * settlement evidence rule was unreachable — see class KDoc).
+             */
+            const val SESSION_EXPIRE_CAP_SEC = 300
+
+            /**
+             * Wei-scale voucher movement that proves settlement — the SAME
+             * rule SettlementCheckTask/VoucherSyncTask bank (1e-6 FLOP).
+             */
+            const val MIN_DELTA_FLOP = 0.000001
         }
     }

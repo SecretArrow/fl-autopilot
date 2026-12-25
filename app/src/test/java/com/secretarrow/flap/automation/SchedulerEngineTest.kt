@@ -1,5 +1,6 @@
 package com.secretarrow.flap.automation
 
+import com.secretarrow.flap.core.data.db.AutomationLogEntity
 import com.secretarrow.flap.engine.FakeAutomationLogDao
 import com.secretarrow.flap.engine.FakeNotifier
 import com.secretarrow.flap.engine.FakeSpendLock
@@ -226,5 +227,73 @@ class SchedulerEngineTest {
             outcome = TaskOutcome.Skipped("no active sessions")
             engine.runTick(now = { 51_000L })
             assertEquals(3, logDao.rows.count { it.taskId == TaskId.SESSION_MONITOR.name })
+        }
+
+    @Test
+    fun `daily-cap skip logs one row and schedules the window roll-over instead of re-firing every tick`() =
+        runTest {
+            val task = FixedOutcomeTask(TaskId.FAUCET_CHECK) { TaskOutcome.Ok("ok") }
+            val engine = engine(task)
+            configStore.updateConfig(TaskId.FAUCET_CHECK) { it.copy(maxDailyOperations = 3) }
+            // The window started ~2.8 h ago with the cap already spent: every
+            // run must be refused until the window rolls over (+24 h).
+            configStore.updateState(TaskId.FAUCET_CHECK) {
+                it.copy(dayWindowStartEpochMs = 90_000_000L, dayOpsCount = 3)
+            }
+
+            engine.runTick(now = { 100_000_000L })
+
+            // Exactly one skip row — recordSkip goes through the same
+            // consecutive-repeat suppression as executed outcomes.
+            assertEquals("skipped: daily operation cap reached (3)", logDao.rows.single().message)
+            // nextRun moved to the daily window's roll-over moment; the OLD
+            // behaviour kept a stale past nextRun so the skip re-fired (and
+            // re-logged) on every ~5 s service tick for up to 24 h.
+            val rollover = 90_000_000L + 24 * 3600 * 1000L
+            assertEquals(rollover, configStore.statesFlow.value[TaskId.FAUCET_CHECK]!!.nextRunAtEpochMs)
+
+            // Repeated ticks stay quiet — the task is no longer due.
+            engine.runTick(now = { 100_005_000L })
+            engine.runTick(now = { 100_010_000L })
+            assertEquals(0, task.runs)
+            assertEquals(1, logDao.rows.size)
+
+            // Even a stale past nextRun (state restored from an older
+            // snapshot) cannot flood the feed: the identical skip row is
+            // suppressed and the schedule is pushed back to the roll-over.
+            configStore.updateState(TaskId.FAUCET_CHECK) { it.copy(nextRunAtEpochMs = 100_000_000L) }
+            engine.runTick(now = { 100_015_000L })
+            assertEquals(1, logDao.rows.size)
+            assertEquals(rollover, configStore.statesFlow.value[TaskId.FAUCET_CHECK]!!.nextRunAtEpochMs)
+        }
+
+    @Test
+    fun `automation log prune fires only after the hourly guard elapses`() =
+        runTest {
+            val engine = engine() // registry empty — only the prune can touch the log
+            val day = 24 * 3600 * 1000L
+            val t0 = 100 * day
+            logDao.rows += AutomationLogEntity(taskId = null, level = "INFO", message = "ancient", atEpochMs = t0 - 8 * day)
+            logDao.rows += AutomationLogEntity(taskId = null, level = "INFO", message = "fresh", atEpochMs = t0)
+
+            engine.runTick(now = { t0 }) // first tick: ARMS the guard only
+            engine.runTick(now = { t0 + 30 * 60 * 1000L }) // 30 min later: still guarded
+            assertEquals(
+                "no prune before the hour is up",
+                listOf("ancient", "fresh"),
+                logDao.rows.map { it.message },
+            )
+
+            engine.runTick(now = { t0 + 61 * 60 * 1000L }) // 61 min after arming
+            assertEquals(
+                "retention prune drops rows older than 7 days",
+                listOf("fresh"),
+                logDao.rows.map { it.message },
+            )
+
+            // The guard re-arms: an immediate next tick must not prune again.
+            logDao.rows += AutomationLogEntity(taskId = null, level = "INFO", message = "ancient", atEpochMs = t0 - 8 * day)
+            engine.runTick(now = { t0 + 61 * 60 * 1000L + 1_000L })
+            assertEquals(listOf("fresh", "ancient"), logDao.rows.map { it.message })
         }
 }

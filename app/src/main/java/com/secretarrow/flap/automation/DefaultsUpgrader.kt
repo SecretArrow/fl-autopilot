@@ -58,6 +58,10 @@ class DefaultsUpgrader
             // defaults, and a pre-v0.2.2 device is walked 2.0 → 10.0 → 90.0
             // in the right order.
             migrateV025FaucetYieldDefaults()
+            // After the v0.2.5 pass: existing installs walk onto the v0.2.6
+            // voucher-yield defaults (288-op INFERENCE_RUN cap, FARM_SESSION
+            // on). Same one-time-flag pattern as the passes above.
+            migrateV026VoucherYieldDefaults()
         }
 
         /**
@@ -92,6 +96,43 @@ class DefaultsUpgrader
             }
             dataStore.edit { it[KEY_MIGRATED_V025] = true }
         }
+
+        /**
+         * One-time v0.2.6 "voucher-yield defaults" lift (live-tuned against
+         * faucet /limits + flopmesh /miners + the gateway model catalog,
+         * 2026-12-25): the INFERENCE_RUN op cap rises 192 → 288 (at the live
+         * 2.8 FLOP cheapest-escrow the 90 FLOP/day spend cap binds first; the
+         * op cap must only bind when cheap offers return) and the FARM_SESSION
+         * playbook goes ON by default (its MESH_GATEWAY lane is wired
+         * end-to-end and carries the highest voucher/session). Task configs
+         * still EXACTLY on the v0.2.5 recommended shape are lifted onto the
+         * current recommended config; anything the user customized matches no
+         * legacy shape and is preserved. No app-level setting changes in this
+         * pass — the inference prompt size is forged in code, never stored.
+         */
+        private suspend fun migrateV026VoucherYieldDefaults() {
+            if (dataStore.data.first()[KEY_MIGRATED_V026] == true) return
+            val current = configStore.configs.first()
+            TaskId.entries.forEach { task ->
+                val stored = current[task] ?: return@forEach
+                if (stored == legacyV025Recommended(task)) {
+                    configStore.updateConfig(task) { AutomationDefaults.config(task) }
+                }
+            }
+            dataStore.edit { it[KEY_MIGRATED_V026] = true }
+        }
+
+        /**
+         * The recommended [TaskConfig] shape v0.2.5 shipped for [task] — the
+         * current recommended config minus exactly this release's two default
+         * changes (INFERENCE_RUN 192 ops, FARM_SESSION disabled).
+         */
+        private fun legacyV025Recommended(task: TaskId): TaskConfig =
+            when (task) {
+                TaskId.INFERENCE_RUN -> AutomationDefaults.config(task).copy(maxDailyOperations = 192)
+                TaskId.FARM_SESSION -> AutomationDefaults.config(task).copy(enabled = false)
+                else -> AutomationDefaults.config(task)
+            }
 
         /**
          * The recommended [TaskConfig] shape v0.2.2–v0.2.4 shipped for [task]
@@ -147,6 +188,9 @@ class DefaultsUpgrader
 
             /** One-time flag for the v0.2.5 faucet-yield defaults lift. */
             private val KEY_MIGRATED_V025 = booleanPreferencesKey("defaults_v0_2_5_faucet_yield_migrated")
+
+            /** One-time flag for the v0.2.6 voucher-yield defaults lift. */
+            private val KEY_MIGRATED_V026 = booleanPreferencesKey("defaults_v0_2_6_voucher_yield_migrated")
 
             /** Default-enabled set shipped by v0.2.2–v0.2.4 (identical shapes). */
             private val DEFAULT_ENABLED_V0_2_2 =

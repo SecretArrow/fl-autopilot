@@ -35,6 +35,8 @@ class FarmMathTest {
     fun `gn formula reproduces the measured turn`() {
         // prompt 40.367 + output 256 ≈ 40.623 tokens → 1.875.781 G_n.
         assertEquals(1_875_781.0, FarmMath.gnForTokens(40_623), 5_000.0)
+        // The work-order prompt size both compute lanes calibrate against.
+        assertEquals(40_367L, FarmMath.WORK_ORDER_PROMPT_TOKENS)
     }
 
     @Test

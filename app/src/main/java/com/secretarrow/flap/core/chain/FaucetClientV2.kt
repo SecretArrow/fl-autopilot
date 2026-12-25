@@ -203,11 +203,31 @@ class FaucetClientV2(
     /**
      * Classifies one raw answer (exposed for tests; the classification rules
      * live in [FaucetClaimProtocol]).
+     *
+     * `retryAfterSeconds` prefers the `Retry-After` HEADER (delay-seconds /
+     * ISO / HTTP-date) and falls back to the body's numeric
+     * `retryAfterSeconds` field when the header is absent — both are stable
+     * protocol fields. The body `error` PROSE is never parsed (it drifted
+     * between faucet releases: "did not reach the faucet" → "was not
+     * forwarded", live-observed 2026-12-09 → 2026-12-25).
      */
     internal fun classify(
         response: HttpResponse,
         receipt: String? = null,
-    ): FaucetClaimV2Result = FaucetClaimProtocol.classify(response, receipt)
+    ): FaucetClaimV2Result {
+        val result = FaucetClaimProtocol.classify(response, receipt)
+        return if (result.retryAfterSeconds == null) {
+            result.copy(retryAfterSeconds = bodyRetryAfterSeconds(response.body))
+        } else {
+            result
+        }
+    }
+
+    /** The body's numeric `retryAfterSeconds` field, or null when absent/unparsable. */
+    private fun bodyRetryAfterSeconds(body: String): Long? {
+        val field = runCatching { Json.parseToJsonElement(body).jsonObject.longOrNull("retryAfterSeconds") }.getOrNull()
+        return field?.takeIf { it >= 0 }
+    }
 
     /** `Retry-After` as whole seconds for the receipt loop (invalid → null). */
     private fun retryAfterSeconds(response: HttpResponse): Long? =

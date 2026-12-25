@@ -41,6 +41,8 @@ data class WalletUiState(
     // --- backup ---
     val backups: List<BackupRegistryEntity> = emptyList(),
     val backupFreshness: BackupFreshness? = null,
+    /** True while a one-shot on-chain balance refresh is in flight. */
+    val refreshingBalance: Boolean = false,
     // --- feedback ---
     val message: String? = null,
     val messageSeverity: UiSeverity = UiSeverity.Info,
@@ -69,6 +71,7 @@ class WalletViewModel
 
         private val backups = MutableStateFlow<List<BackupRegistryEntity>>(emptyList())
         private val freshness = MutableStateFlow<BackupFreshness?>(null)
+        private val refreshingBalance = MutableStateFlow(false)
 
         private data class Pane(
             val busy: Boolean,
@@ -96,7 +99,7 @@ class WalletViewModel
             )
 
         val uiState: StateFlow<WalletUiState> =
-            combine(hasWallet, walletRepository.activeAccount, pane) { has, wallet, pane ->
+            combine(hasWallet, walletRepository.activeAccount, pane, refreshingBalance) { has, wallet, pane, refreshing ->
                 WalletUiState(
                     loading = false,
                     hasWallet = has,
@@ -109,6 +112,7 @@ class WalletViewModel
                     messageSeverity = pane.message?.second ?: UiSeverity.Info,
                     backups = pane.backups,
                     backupFreshness = pane.freshness,
+                    refreshingBalance = refreshing,
                 )
             }.catch { e ->
                 emit(
@@ -284,6 +288,29 @@ class WalletViewModel
                     throw e
                 } catch (e: Exception) {
                     message.value = (e.message ?: "Prune failed") to UiSeverity.Error
+                }
+            }
+        }
+
+        /**
+         * One-shot on-chain balance refresh of the active wallet — the same
+         * repository call the Dashboard's refresh uses. Driven by the balance
+         * card's refresh button and the 30 s visibility cadence; failures go
+         * to the inline banner, successes show up as fresh numbers.
+         */
+        fun refreshBalance() {
+            val wallet = uiState.value.wallet ?: return
+            if (refreshingBalance.value) return
+            refreshingBalance.value = true
+            viewModelScope.launch {
+                try {
+                    walletRepository.refreshBalance(wallet.id)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    message.value = "Balance refresh failed: ${e.message ?: e.javaClass.simpleName}" to UiSeverity.Error
+                } finally {
+                    refreshingBalance.value = false
                 }
             }
         }

@@ -168,9 +168,10 @@ class VoucherSyncTask
  * faucet /limits snapshot for changes that affect reward math.
  *
  * Each pass builds a compact canonical JSON snapshot of the live terms
- * (flopmesh `/live`: min escrow, fee multiplier, recommended daily grant,
- * head) and the faucet status (grant/refill amounts, daily caps, minimum
- * refill spend) and compares it with the last stored snapshot (DataStore key
+ * (flopmesh `/live`: min escrow, fee multiplier, recommended daily grant —
+ * NOT the chain head, which advances every block and is not a rule) and the
+ * faucet status (grant/refill amounts, daily caps, minimum refill spend) and
+ * compares it with the last stored snapshot (DataStore key
  * `voucher_rules_last`):
  *  - **no stored snapshot** → store it, no notification (first observation);
  *  - **changed** → store the new snapshot, log an INFO diff entry and post a
@@ -210,13 +211,19 @@ class VoucherRulesWatchTask
             val faucet =
                 runCatching { faucetRepository.refreshStatus() }.getOrNull()
 
+            // CHANGE-DETECTION KEY ONLY — the chain `head` is deliberately
+            // EXCLUDED from the snapshot: it advances with every mined block
+            // (~1 s), so keying on it made `previous == snapshot` false on
+            // every pass and fired a "Reward rules changed" row + notification
+            // on EVERY run (~every 10 s). Only actual RULE fields key the
+            // comparison; the live head stays surfaced by NETWORK_CHECK and
+            // the farm pipeline's allowance polling.
             val snapshot =
                 buildString {
                     append("{\"flopmesh\":{")
                     append("\"minEscrowFlop\":${live.minEscrowFlop},")
                     append("\"feeMultiplier\":${live.feeMultiplier},")
-                    append("\"recommendedDailyGrantFlop\":${live.recommendedDailyGrantFlop},")
-                    append("\"head\":${live.head}")
+                    append("\"recommendedDailyGrantFlop\":${live.recommendedDailyGrantFlop}")
                     append("},\"faucet\":{")
                     if (faucet != null) {
                         append("\"grantFlop\":${faucet.grantFlop},")

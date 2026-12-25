@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,16 +34,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.secretarrow.flap.automation.model.EndpointHealth
 import com.secretarrow.flap.automation.model.NetworkHealth
 import com.secretarrow.flap.core.designsystem.AddressChip
@@ -59,6 +66,7 @@ import com.secretarrow.flap.core.util.copyToClipboard
 import com.secretarrow.flap.service.AutopilotService
 import java.text.SimpleDateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 
 /** Home screen: service state, wallet summary, network, stats, activity. */
 @Composable
@@ -72,9 +80,13 @@ fun DashboardScreen(
     onConsumeMessage: () -> Unit,
     onOpenRecovery: () -> Unit,
     onOpenFaucet: () -> Unit,
+    onActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    // Lifecycle-driven visibility: keeps the ViewModel's auto-refresh loop
+    // idle while the app is backgrounded (must run before any early return).
+    ActiveLifecycleEffect(onActiveChanged)
 
     if (state.loading) {
         LoadingState(label = "Loading dashboard…", modifier = modifier)
@@ -126,11 +138,19 @@ fun DashboardScreen(
                 title = "Miner pool",
                 subtitle = "${state.minerPool.size} usable ${if (state.minerPool.size == 1) "miner" else "miners"} — live from flopmesh",
             )
-            MinerPoolCard(state.minerPool)
+            MinerPoolCard(state.minerPool, onCopy = { copyToClipboard(context, it) })
         }
 
         item {
-            SectionHeader(title = "Last 24 hours")
+            // Ticking wall clock so the caption advances with time ("Updated 12s ago").
+            val nowEpochMs = rememberNowEpochMs()
+            SectionHeader(
+                title = "Last 24 hours",
+                subtitle =
+                    state.lastStatsRefreshEpochMs
+                        .takeIf { it > 0L }
+                        ?.let { "Updated ${formatStatsAge(it, nowEpochMs)}" },
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 StatCard(
                     label = "Faucet claims",
@@ -196,6 +216,57 @@ fun DashboardScreen(
         }
         item { Spacer(Modifier.height(72.dp)) }
     }
+}
+
+/**
+ * Feeds the screen's visibility into [onActiveChanged]: ON_RESUME → true,
+ * ON_PAUSE/ON_STOP → false, false again on disposal (leaving the screen), and
+ * a synchronous initial value from the current lifecycle state. The Dashboard
+ * passes it into the ViewModel so its auto-refresh loop can idle while the
+ * app is backgrounded.
+ */
+@Composable
+private fun ActiveLifecycleEffect(onActiveChanged: (Boolean) -> Unit) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> onActiveChanged(true)
+                    Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> onActiveChanged(false)
+                    else -> Unit
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onActiveChanged(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+        onDispose {
+            onActiveChanged(false)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+}
+
+/** Wall clock that ticks once a second while composed, so the stats caption
+ *  ("Updated 12s ago") advances with time instead of freezing. */
+@Composable
+private fun rememberNowEpochMs(): Long {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000)
+            now = System.currentTimeMillis()
+        }
+    }
+    return now
+}
+
+/** Second-granular age for the stats caption: "12s ago", then "5m ago". */
+private fun formatStatsAge(
+    epochMs: Long,
+    nowMs: Long,
+): String {
+    val seconds = (nowMs - epochMs).coerceAtLeast(0L) / 1_000L
+    return if (seconds < 60L) "${seconds}s ago" else UiFormatting.formatAge(epochMs, nowMs)
 }
 
 /**
@@ -392,9 +463,11 @@ private fun WalletCard(
                 wallet.name,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
+                // Weighted + wrapping: a long wallet name must never push the
+                // address chip or the refresh icon off-screen.
+                modifier = Modifier.weight(1f),
             )
             AddressChip(address = wallet.address, onCopy = onCopy)
-            Spacer(Modifier.weight(1f))
             if (state.refreshingBalance) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
@@ -407,10 +480,10 @@ private fun WalletCard(
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            BalanceValue("Free", wallet.balance?.freeFlop ?: "—")
-            BalanceValue("Reserved", wallet.balance?.reservedFlop ?: "—")
-            BalanceValue("Nonce", wallet.balance?.nonce?.toString() ?: "—")
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            BalanceValue("Free", wallet.balance?.freeFlop ?: "—", modifier = Modifier.weight(1f))
+            BalanceValue("Reserved", wallet.balance?.reservedFlop ?: "—", modifier = Modifier.weight(1f))
+            BalanceValue("Nonce", wallet.balance?.nonce?.toString() ?: "—", modifier = Modifier.weight(1f))
         }
     }
 }
@@ -419,6 +492,7 @@ private fun WalletCard(
 private fun BalanceValue(
     label: String,
     rawValue: String,
+    modifier: Modifier = Modifier,
 ) {
     val value =
         if (rawValue == "—") {
@@ -426,7 +500,7 @@ private fun BalanceValue(
         } else {
             rawValue.toDoubleOrNull()?.let { UiFormatting.formatFlop(it).removeSuffix(" FLOP") } ?: rawValue
         }
-    Column {
+    Column(modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(
             value,
@@ -500,7 +574,10 @@ fun NetworkStrip(health: NetworkHealth) {
  * depends on a single node.
  */
 @Composable
-private fun MinerPoolCard(pool: List<MinerPoolRow>) {
+private fun MinerPoolCard(
+    pool: List<MinerPoolRow>,
+    onCopy: (String) -> Unit,
+) {
     Column(
         modifier =
             Modifier
@@ -527,10 +604,9 @@ private fun MinerPoolCard(pool: List<MinerPoolRow>) {
                         color = if (row.rank == 1) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(28.dp),
                     )
-                    Text(
-                        shortPoolAddress(row.minerAddress),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                    CopyableMono(
+                        value = row.minerAddress,
+                        onCopy = onCopy,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
@@ -564,6 +640,42 @@ private fun MinerPoolCard(pool: List<MinerPoolRow>) {
 
 /** Same short-address treatment as the engine logs (5Abc…Xyz). */
 private fun shortPoolAddress(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
+
+/** How long the inline "copied ✓" confirmation stays up after a tap. */
+private const val COPIED_FEEDBACK_MS = 1_200L
+
+/**
+ * Shortened monospace value that copies its FULL string on tap — the miner
+ * rows' address affordance. Feedback is a brief inline "copied ✓" state on
+ * the text itself (never a snackbar — the app bans them).
+ */
+@Composable
+private fun CopyableMono(
+    value: String,
+    onCopy: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(COPIED_FEEDBACK_MS)
+            copied = false
+        }
+    }
+    Text(
+        text = if (copied) "copied ✓" else shortPoolAddress(value),
+        style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+        color = if (copied) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurface,
+        modifier =
+            modifier
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .clickable {
+                    onCopy(value)
+                    copied = true
+                },
+    )
+}
 
 /** How many pool rows the Dashboard renders before the "+N more" line. */
 private const val POOL_DISPLAY_ROWS = 5

@@ -2,6 +2,7 @@ package com.secretarrow.flap.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.secretarrow.flap.core.data.db.TransactionEntity
 import com.secretarrow.flap.core.data.db.VoucherEntity
+import com.secretarrow.flap.core.designsystem.CopyableMono
 import com.secretarrow.flap.core.designsystem.EmptyState
 import com.secretarrow.flap.core.designsystem.LoadingState
 import com.secretarrow.flap.core.designsystem.StatCard
@@ -136,18 +139,18 @@ private fun TransactionRow(tx: TransactionEntity) {
                 ChainBadge(tx.chainStatus)
             }
             tx.counterparty?.let { cp ->
-                Text(
-                    "↳ ${UiFormatting.shortenAddress(cp)}",
+                CopyableMono(
+                    label = "↳ ${UiFormatting.shortenAddress(cp)}",
+                    fullValue = cp,
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             tx.txHash?.let { hash ->
-                Text(
-                    UiFormatting.shortenHash(hash),
+                CopyableMono(
+                    label = UiFormatting.shortenHash(hash),
+                    fullValue = hash,
                     style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
@@ -255,10 +258,10 @@ private fun VoucherRow(v: VoucherEntity) {
                 ),
         )
         Column(Modifier.weight(1f)) {
-            Text(
-                UiFormatting.shortenAddress(v.address),
+            CopyableMono(
+                label = UiFormatting.shortenAddress(v.address),
+                fullValue = v.address,
                 style = MaterialTheme.typography.labelMedium,
-                fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
@@ -292,10 +295,12 @@ private fun LogList(
     onLogFilter: (UiFormatting.LogLevel?) -> Unit,
 ) {
     Column {
+        // Horizontally scrollable so the ERROR chip is reachable on narrow screens.
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

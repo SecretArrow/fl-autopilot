@@ -22,14 +22,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.secretarrow.flap.core.util.copyToClipboard
+import kotlinx.coroutines.delay
 
 /**
  * Severity of an [InlineBanner].
@@ -178,6 +189,45 @@ fun AddressChip(
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .clickable { onCopy(address) },
+    )
+}
+
+/** How long the inline "copied" hint stays up after tapping a [CopyableMono]. */
+private const val COPIED_HINT_MS = 1_500L
+
+/**
+ * Shortened monospace value (address, tx hash, …) that copies [fullValue] to
+ * the clipboard when tapped and briefly swaps to an inline "copied" hint —
+ * inline feedback only, never a snackbar or toast. [label] is the already
+ * shortened text to render; [fullValue] is also exposed to accessibility
+ * services through the content description.
+ */
+@Composable
+fun CopyableMono(
+    label: String,
+    fullValue: String,
+    modifier: Modifier = Modifier,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    val context = LocalContext.current
+    var copied by remember(fullValue) { mutableStateOf(false) }
+    if (copied) {
+        LaunchedEffect(fullValue) {
+            delay(COPIED_HINT_MS)
+            copied = false
+        }
+    }
+    Text(
+        text = if (copied) "copied ✓" else label,
+        style = style.copy(fontFamily = FontFamily.Monospace),
+        color = if (copied) MaterialTheme.colorScheme.tertiary else color,
+        modifier =
+            modifier
+                .clickable {
+                    copyToClipboard(context, fullValue)
+                    copied = true
+                }.semantics { contentDescription = fullValue },
     )
 }
 

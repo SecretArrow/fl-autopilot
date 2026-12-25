@@ -206,6 +206,33 @@ class FaucetClientV2ClassifyTest {
     }
 
     @Test
+    fun `the body retryAfterSeconds is honored when the header is missing`() {
+        // The live 2026-12-25 503 always carried BOTH; a future release may
+        // drop the header — the body field is equally protocol-stable.
+        val result =
+            client.classify(
+                HttpResponse(code = 503, body = """{"reason":"faucet_busy","queue":"busy","retryAfterSeconds":26}"""),
+            )
+
+        assertEquals(ClaimOutcomeKind.Refused, result.kind)
+        assertEquals(26L, result.retryAfterSeconds)
+    }
+
+    @Test
+    fun `the Retry-After header wins over the body field`() {
+        val result =
+            client.classify(
+                HttpResponse(
+                    code = 503,
+                    body = """{"reason":"faucet_busy","queue":"busy","retryAfterSeconds":22}""",
+                    headers = mapOf("retry-after" to "40"),
+                ),
+            )
+
+        assertEquals(40L, result.retryAfterSeconds)
+    }
+
+    @Test
     fun `the claim POST uses the advertised claimPath when provided`() {
         val server = MockWebServer()
         server.start()

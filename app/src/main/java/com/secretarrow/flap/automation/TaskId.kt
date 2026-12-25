@@ -82,8 +82,12 @@ enum class TaskId(
     /**
      * One playbook `offer-4turn-parallel` session: mailbox offer gates →
      * capacity wait → channel open → 4 inference turns → allowance wait →
-     * cooperative close → flopscan verify. Aggressive, opt-in (OFF by default);
-     * escrow 0.5 FLOP + fee ≈ 3.1 FLOP per session.
+     * cooperative close → flopscan verify. ON by default (v0.2.6): the lane
+     * is wired end-to-end through the live MESH_GATEWAY purchase path, its
+     * mailbox gates (escrow ≤0.5 FLOP, duration ≥1200 s) and SpendingGuard
+     * bounds stay in force, and it carries the highest voucher/session
+     * (≈0.15 FLOP) of the two compute lanes; escrow 0.5 FLOP + fee ≈ 3.1
+     * FLOP per session.
      */
     FARM_SESSION(TaskCategory.COMPUTE, 10L, 10L, true, "Farm 4-turn strategy session"),
 
@@ -132,19 +136,20 @@ object AutomationDefaults {
             // task after 16 minutes. Spending tasks stay bounded (see below).
             maxDailyOperations =
                 when (this) {
-                    // LIVE-TUNED (faucet /limits, 2026-12-21): the agent faucet
-                    // grants up to 100 FLOP per rolling 24 h in 10-FLOP refills
-                    // and live session offers escrow at ~0.44 FLOP — a full
-                    // conversion day is ~190 settled sessions. 192 ops gives
-                    // that loop room to run back-to-back all day.
-                    TaskId.INFERENCE_RUN -> 192
+                    // LIVE-TUNED (faucet /limits 2026-12-25): with the cheapest
+                    // ready miner escrow at 2.8 FLOP the 90 FLOP/day spend cap
+                    // buys ~28 sessions — the op cap stays above it (288) so it
+                    // only binds when cheap mailbox offers return (0.1–0.5
+                    // FLOP outliers live-observed), never throttling the loop.
+                    TaskId.INFERENCE_RUN -> 288
                     else -> if (spending) 24 else 8_640
                 },
             // The daily spend budget mirrors the live refill cycle: the faucet
             // replaces up to 100 FLOP/24 h, so INFERENCE_RUN may recycle up to
             // 90 FLOP of it per day (margin for fees), keeping the wallet in
-            // the grant→spend→voucher loop the whole day. The aggressive
-            // FARM_SESSION playbook stays tightly bounded (opt-in anyway).
+            // the grant→spend→voucher loop the whole day. The FARM_SESSION
+            // playbook keeps its own tight 10 FLOP/day task budget on top of
+            // the global SpendingGuard cap.
             maxDailySpendFlop =
                 when (this) {
                     TaskId.INFERENCE_RUN -> 90.0
@@ -166,10 +171,11 @@ object AutomationDefaults {
  * continuously from the first Start: faucet grants (FAUCET_CLAIM),
  * multi-refill, miner discovery/selection/monitor, miner shopping
  * (INFERENCE_RUN — bounded by SpendingGuard, the daily budget and the
- * reserve floor), settlement/recovery watching, voucher syncing AND the
- * reward-rules watch, and the read-only checks. Only two entries stay off:
- * FARM_SESSION (aggressive opt-in playbook) and SDK_WATCH (no engine is
- * installed for it — the tick only runs bound engines).
+ * reserve floor), the farm playbook (FARM_SESSION — live MESH_GATEWAY lane
+ * with its own mailbox gates and 10 FLOP/day task budget),
+ * settlement/recovery watching, voucher syncing AND the reward-rules watch,
+ * and the read-only checks. Only SDK_WATCH stays off (no engine is installed
+ * for it — the tick only runs bound engines).
  */
 private val DEFAULT_ENABLED =
     setOf(
@@ -182,6 +188,7 @@ private val DEFAULT_ENABLED =
         TaskId.MINER_SELECTION,
         TaskId.MINER_MONITOR,
         TaskId.INFERENCE_RUN,
+        TaskId.FARM_SESSION,
         TaskId.SESSION_MONITOR,
         TaskId.SETTLEMENT_CHECK,
         TaskId.TX_RECOVERY,

@@ -36,6 +36,16 @@ object FarmMath {
     /** Measured per-turn G_n at prompt 40.367 + output 256 tokens. */
     const val GN_PER_TURN: Long = 1_875_781L
 
+    /**
+     * The playbook's live-verified work-order PROMPT size (40.367 tokens;
+     * with the 256-token turn budget that is the 40.623-token G_n calibration
+     * of [GN_PER_TURN]). The voucher formula `min(paid, G_n × 2e-8)` is
+     * linear-ish in total tokens, so the single-session inference lane forges
+     * its prompts to the LARGEST work order the gateway accepts — this
+     * constant is the shared calibration reference for both lanes.
+     */
+    const val WORK_ORDER_PROMPT_TOKENS: Long = 40_367L
+
     /** The preset's turn count — the proven sweet spot (5+ unproven). */
     const val TURNS: Int = 4
 

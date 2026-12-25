@@ -24,11 +24,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.secretarrow.flap.core.data.model.ClaimOutcomeKind
 import com.secretarrow.flap.core.data.model.ClaimRecord
 import com.secretarrow.flap.core.designsystem.AddressChip
@@ -40,6 +44,7 @@ import com.secretarrow.flap.core.designsystem.InlineBanner
 import com.secretarrow.flap.core.designsystem.LoadingState
 import com.secretarrow.flap.core.designsystem.SectionHeader
 import com.secretarrow.flap.core.designsystem.StatCard
+import kotlinx.coroutines.delay
 
 /** Faucet screen: status snapshot, eligibility, claim, history. */
 @Composable
@@ -57,6 +62,23 @@ fun FaucetScreen(
     state.error?.let {
         ErrorState(message = it, modifier = modifier, onRetry = onRefresh)
         return
+    }
+
+    // AUTO-REFRESH: while the screen is visible, re-run the exact same refresh
+    // path as the manual button every 30 s (fresh right on resume, then on a
+    // 30 s cadence). repeatOnLifecycle cancels the loop when the app is
+    // paused/stopped; LaunchedEffect cancels it when the screen leaves —
+    // nothing ticks in the background. The "snapshot Xs ago" caption below
+    // stays the freshness cue.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            onRefresh()
+            while (true) {
+                delay(FAUCET_AUTO_REFRESH_MS)
+                onRefresh()
+            }
+        }
     }
 
     LazyColumn(
@@ -350,3 +372,6 @@ private fun ClaimOutcomeKind.toSeverity(): BannerSeverity =
     }
 
 private fun formatCooldown(seconds: Long): String = formatInterval(seconds)
+
+/** Auto-refresh cadence while the Faucet screen is visible. */
+private const val FAUCET_AUTO_REFRESH_MS = 30_000L

@@ -351,6 +351,7 @@ private fun dashboardEntry(
             onResume = vm::resumeService,
             onStop = vm::stopServiceConfirmed,
             onRefreshBalance = vm::refreshBalance,
+            onActiveChanged = vm::setActive,
             onConsumeMessage = vm::consumeMessage,
             onOpenRecovery = onOpenRecovery,
             onOpenFaucet = onOpenFaucet,
@@ -387,6 +388,7 @@ private fun walletEntry(): NavEntry<NavKey> =
             onDeleteWallet = vm::deleteWallet,
             onCreateBackup = vm::createBackup,
             onPruneBackups = vm::pruneBackups,
+            onRefreshBalance = vm::refreshBalance,
             onDismissFreshPhrase = vm::dismissFreshPhrase,
             onConsumeMessage = vm::consumeMessage,
         )

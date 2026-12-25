@@ -297,7 +297,6 @@ private fun ToolCard(tool: AssistantEngine.ExecutedTool) {
                 text = tool.resultSummary,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 3,
             )
         }
     }

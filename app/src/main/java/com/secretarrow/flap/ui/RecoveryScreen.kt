@@ -122,13 +122,20 @@ private fun RecoveryItemRow(item: RecoveryCenter.RecoveryItem) {
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             KindBadge(item.kind)
             Text(
                 "#${item.id}",
                 style = MaterialTheme.typography.labelMedium,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                // Long mono ids take their own weighted column and wrap, so
+                // the age stays end-aligned instead of being pushed off.
+                modifier = Modifier.weight(1f),
             )
             Text(item.status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
             Text(

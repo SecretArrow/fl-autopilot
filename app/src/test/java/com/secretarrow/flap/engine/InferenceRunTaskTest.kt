@@ -9,14 +9,17 @@ import com.secretarrow.flap.core.data.db.toEntity
 import com.secretarrow.flap.core.data.db.toModel
 import com.secretarrow.flap.core.data.model.AppSettings
 import com.secretarrow.flap.core.notifications.NotifCategory
+import com.secretarrow.flap.engine.farm.FarmMath
 import com.secretarrow.flap.engine.prompt.PromptForge
 import com.secretarrow.flap.engine.prompt.PromptUniquenessLedger
+import com.secretarrow.flap.prompt.FakeAiTextVerifier
 import com.secretarrow.flap.prompt.FakePromptDao
 import com.secretarrow.flap.testing.FakeSettingsRepository
 import com.secretarrow.flap.testing.TEST_ADDRESS
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -36,6 +39,7 @@ class InferenceRunTaskTest {
     private val settings = FakeSettingsRepository(computeSettings())
     private val notifier = RecordingNotifier()
     private val configStore = FakeTaskConfigStore()
+    private val promptForge = PromptForge(FakeAiTextVerifier())
     private lateinit var selector: MinerSelector
     private lateinit var guard: SpendingGuard
     private lateinit var task: InferenceRunTask
@@ -56,10 +60,7 @@ class InferenceRunTaskTest {
                 settings,
                 notifier,
                 configStore,
-                PromptForge(
-                    com.secretarrow.flap.prompt
-                        .FakeAiTextVerifier(),
-                ),
+                promptForge,
                 PromptUniquenessLedger(FakePromptDao(), Dispatchers.Unconfined),
                 Dispatchers.Unconfined,
             )
@@ -178,6 +179,43 @@ class InferenceRunTaskTest {
             task.execute(context())
             val secondPrompt = mesh.lastBuyPrompt!!
             assertTrue(secondPrompt.length >= 200)
+        }
+
+    @Test
+    fun `unique mode forges the voucher-optimal work order`() =
+        runTest {
+            task.execute(context())
+
+            val firstPrompt = mesh.lastBuyPrompt!!
+            val tokens = promptForge.estimateTokens(firstPrompt)
+
+            // The bought prompt carries the full voucher-optimal work order:
+            // the qwen3-class context (40,960) minus the fixed 8,192-token
+            // completion reserve — exactly the FarmMath calibration (40,367)
+            // minus that same reserve.
+            assertTrue(
+                "expected ≥ $INFERENCE_WORK_ORDER_TARGET_TOKENS tokens, got $tokens",
+                tokens >= INFERENCE_WORK_ORDER_TARGET_TOKENS.toInt(),
+            )
+            assertEquals(
+                "the target IS the farm calibration minus the completion reserve",
+                FarmMath.WORK_ORDER_PROMPT_TOKENS - 8_192L,
+                INFERENCE_WORK_ORDER_TARGET_TOKENS,
+            )
+            // At this size the G_n estimate reaches the farm-calibrated
+            // per-turn G_n ballpark (voucher ≈0.024 FLOP at a 256-token
+            // completion vs ≈0.0055 for the old 260-char prompt).
+            assertTrue(
+                "expected ≥ half the farm per-turn G_n, got ${FarmMath.gnForTokens(tokens + 256)}",
+                FarmMath.gnForTokens(tokens + 256) >= FarmMath.GN_PER_TURN / 2.0,
+            )
+
+            // A second session gets a DISTINCT work order (fresh seed → new
+            // structural signature → new hash in the ledger).
+            sessionDao.rows.value = emptyList()
+            mesh.buyResults.add(MeshSessionResult(code = 200, ok = true, body = "{}"))
+            task.execute(context())
+            assertNotEquals(firstPrompt, mesh.lastBuyPrompt)
         }
 
     @Test

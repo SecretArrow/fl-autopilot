@@ -10,14 +10,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,6 +46,7 @@ import com.secretarrow.flap.core.designsystem.QrCode
 import com.secretarrow.flap.core.designsystem.SectionHeader
 import com.secretarrow.flap.core.designsystem.SecureReveal
 import com.secretarrow.flap.core.util.copyToClipboard
+import kotlinx.coroutines.delay
 
 /**
  * Wallet screen: onboarding (create/import) when no wallet exists, then the
@@ -55,6 +63,8 @@ fun WalletScreen(
     onDeleteWallet: () -> Unit,
     onCreateBackup: (String) -> Unit,
     onPruneBackups: () -> Unit,
+    /** One-shot on-chain balance refresh (balance card button + 30 s cadence). */
+    onRefreshBalance: () -> Unit = {},
     onDismissFreshPhrase: () -> Unit,
     onConsumeMessage: () -> Unit,
     modifier: Modifier = Modifier,
@@ -73,7 +83,7 @@ fun WalletScreen(
                 modifier = modifier,
             )
         state.hasWallet == false -> Onboarding(state, onCreateWallet, onImportWallet, onConsumeMessage, modifier)
-        else -> WalletMain(state, onRevealMnemonic, onRevealHidden, onRename, onDeleteWallet, onCreateBackup, onPruneBackups, onConsumeMessage, modifier)
+        else -> WalletMain(state, onRevealMnemonic, onRevealHidden, onRename, onDeleteWallet, onCreateBackup, onPruneBackups, onRefreshBalance, onConsumeMessage, modifier)
     }
 }
 
@@ -258,6 +268,7 @@ private fun WalletMain(
     onDeleteWallet: () -> Unit,
     onCreateBackup: (String) -> Unit,
     onPruneBackups: () -> Unit,
+    onRefreshBalance: () -> Unit,
     onConsumeMessage: () -> Unit,
     modifier: Modifier,
 ) {
@@ -266,7 +277,38 @@ private fun WalletMain(
     var showBackup by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var deleteText by remember { mutableStateOf("") }
+    // True between a refresh-button tap and the end of that refresh.
+    var manualRefresh by remember { mutableStateOf(false) }
+    // Brief inline "Balance refreshed" hint after a manual refresh lands.
+    var refreshHint by remember { mutableStateOf(false) }
     val wallet = state.wallet
+
+    // AUTO-REFRESH: while this tab is visible, re-check the on-chain balance
+    // every 30 s so the card never goes stale while the automation service
+    // (whose BalanceCheckTask is the only other writer) is stopped. The
+    // LaunchedEffect is cancelled the moment the screen leaves composition.
+    LaunchedEffect(wallet?.id) {
+        if (wallet == null) return@LaunchedEffect
+        while (true) {
+            delay(30_000)
+            onRefreshBalance()
+        }
+    }
+
+    // Manual-refresh feedback: when the one-shot refresh the user started
+    // finishes, swap in a brief inline hint (no snackbar/toast).
+    LaunchedEffect(state.refreshingBalance) {
+        if (!state.refreshingBalance && manualRefresh) {
+            manualRefresh = false
+            refreshHint = true
+        }
+    }
+    LaunchedEffect(refreshHint) {
+        if (refreshHint) {
+            delay(4_000)
+            refreshHint = false
+        }
+    }
 
     LazyColumn(
         modifier =
@@ -317,18 +359,61 @@ private fun WalletMain(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text(wallet.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            wallet.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (refreshHint) {
+                            Text(
+                                "Balance refreshed",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.tertiary,
+                            )
+                        }
+                        if (state.refreshingBalance) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            IconButton(
+                                onClick = {
+                                    manualRefresh = true
+                                    onRefreshBalance()
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "Refresh balance",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
                     QrCode(data = wallet.address)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         AddressChip(address = wallet.address, onCopy = { copyToClipboard(context, it) })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    // Equal thirds: even extreme token amounts wrap inside
+                    // their own column and never push Nonce off the card.
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
                         Value(
                             "Free",
                             wallet.balance
                                 ?.freeFlop
                                 ?.toDoubleOrNull()
                                 ?.let { UiFormatting.formatFlop(it) } ?: "—",
+                            modifier = Modifier.weight(1f),
                         )
                         Value(
                             "Reserved",
@@ -336,8 +421,13 @@ private fun WalletMain(
                                 ?.reservedFlop
                                 ?.toDoubleOrNull()
                                 ?.let { UiFormatting.formatFlop(it) } ?: "—",
+                            modifier = Modifier.weight(1f),
                         )
-                        Value("Nonce", wallet.balance?.nonce?.toString() ?: "—")
+                        Value(
+                            "Nonce",
+                            wallet.balance?.nonce?.toString() ?: "—",
+                            modifier = Modifier.weight(1f),
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FlOutlinedButton(text = "Rename", onClick = { showRename = !showRename })
@@ -443,12 +533,24 @@ private fun WalletMain(
                         }
                     }
                     state.backups.take(5).forEach { b ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        // The filename is ~40 mono chars (autopilot-backup-<epoch>.txt):
+                        // it takes all remaining width and wraps fully, so the age
+                        // stays end-aligned and is never pushed off the card.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 if (b.verified) "✓" else "?",
                                 color = if (b.verified) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Text(b.fileName, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                            Text(
+                                b.fileName,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f),
+                            )
                             Text(
                                 UiFormatting.formatAge(b.createdAtEpochMs, System.currentTimeMillis()),
                                 style = MaterialTheme.typography.labelSmall,
@@ -530,8 +632,9 @@ private fun WalletMain(
 private fun Value(
     label: String,
     value: String,
+    modifier: Modifier = Modifier,
 ) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurface)
     }

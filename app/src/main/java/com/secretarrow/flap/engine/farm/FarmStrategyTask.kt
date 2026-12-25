@@ -20,8 +20,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * TaskId.FARM_SESSION — one pass of the playbook `offer-4turn-parallel`
- * strategy (aggressive, opt-in: the task ships DISABLED by default like every
- * spending task).
+ * strategy (ON by default since the 2026-12-25 voucher-yield tuning: the
+ * mailbox 0.1-FLOP-escrow lane is the highest voucher-per-FLOP path, and
+ * the global SpendingGuard budget still bounds total spend).
  *
  * One `execute()` = [FarmPlanner.refresh] + ONE best fitting candidate
  * through [SessionRunner.runOneSession] (mode MESH_GATEWAY — the live flopmesh
@@ -55,6 +56,16 @@ class FarmStrategyTask
     ) : AutomationTask {
         override val taskId: TaskId = TaskId.FARM_SESSION
 
+        /**
+         * Last logged plan signature (see [planKey]); null until the first
+         * plan row. At the 10 s floor a per-execute plan row was ~360 rows/hour
+         * differing only in the live balance digits — the row is written only
+         * when the plan MATERIALLY changes (the FaucetCheck/BalanceCheck
+         * stabilization pattern).
+         */
+        @Volatile
+        private var lastPlanKey: String? = null
+
         override suspend fun execute(ctx: TaskContext): TaskOutcome =
             try {
                 withContext(io) { run(ctx) }
@@ -71,15 +82,26 @@ class FarmStrategyTask
             // (b) A wallet must exist.
             val address = ctx.walletAddress ?: return TaskOutcome.Skipped("no wallet")
 
-            // (c) Live plan.
+            // (c) Live plan. The activity row is written only on material
+            // change, not once per execute (see planKey).
             val plan = planner.refresh(address)
-            log(
-                level = "INFO",
-                message =
-                    "plan: ${plan.shots} shot(s), balance ${plan.balanceFlop} FLOP, " +
-                        "${plan.candidates.size} candidate(s), ${plan.fittingCandidates.size} fitting",
-            )
-            if (plan.shots <= 0) return TaskOutcome.Skipped("balance ${plan.balanceFlop} FLOP affords no shots (need 3.2 FLOP per shot)")
+            val key = planKey(plan)
+            if (key != lastPlanKey) {
+                lastPlanKey = key
+                log(
+                    level = "INFO",
+                    message =
+                        "plan: ${plan.shots} shot(s), balance ${plan.balanceFlop} FLOP, " +
+                            "${plan.candidates.size} candidate(s), ${plan.fittingCandidates.size} fitting",
+                )
+            }
+            if (plan.shots <= 0) {
+                // STABLE skip reason — no live digits: the balance moves with
+                // every settle/voucher event and alone would defeat the
+                // scheduler's consecutive-repeat suppression. The live
+                // balance stays on the Wallet card.
+                return TaskOutcome.Skipped("balance affords no shots (need 3.2 FLOP per shot)")
+            }
 
             // (d) Run ONE best fitting candidate.
             val best =
@@ -133,6 +155,21 @@ class FarmStrategyTask
             promptForge
                 .forgeFarmPrompt(turnIndex = 1, sessionSeed = sessionSeed)
                 .text
+
+        /**
+         * Stable plan signature for the change detection above: the material
+         * facts only — affordable shots, candidate count and the SET of
+         * fitting miners (sorted; the plan's need-ordering shuffles with live
+         * rates). Volatile numbers (live balance, rates, free capacity) are
+         * deliberately excluded: they move every pass without changing what
+         * the plan means.
+         */
+        private fun planKey(plan: FarmPlan): String =
+            "${plan.shots}/${plan.candidates.size}/" +
+                plan.fittingCandidates
+                    .map { it.miner }
+                    .sorted()
+                    .joinToString(",")
 
         private suspend fun log(
             level: String,

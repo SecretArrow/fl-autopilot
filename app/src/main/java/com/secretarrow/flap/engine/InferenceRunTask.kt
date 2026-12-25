@@ -19,10 +19,10 @@ import com.secretarrow.flap.core.notifications.NotifDeeplinks
 import com.secretarrow.flap.core.notifications.NotifIds
 import com.secretarrow.flap.core.notifications.Notifier
 import com.secretarrow.flap.di.IoDispatcher
-import com.secretarrow.flap.engine.prompt.ForgePurpose
-import com.secretarrow.flap.engine.prompt.ForgeRequest
+import com.secretarrow.flap.engine.farm.FarmMath
 import com.secretarrow.flap.engine.prompt.PromptForge
 import com.secretarrow.flap.engine.prompt.PromptUniquenessLedger
+import com.secretarrow.flap.engine.prompt.UniquenessResult
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.random.Random
@@ -83,6 +83,27 @@ internal object InferencePrompts {
 }
 
 /**
+ * The voucher-optimal single-session work-order size, in tokens: the qwen3
+ * class context window (40.960 — gateway /v1/models, live 2026-12-25) minus
+ * the fixed [com.secretarrow.flap.core.data.model.AppSettings.inferenceMaxTokens]
+ * completion reserve of 8.192 the buy always sends alongside the prompt.
+ *
+ * GAP vs the farm calibration (documented honestly): the farm lane's
+ * live-verified work order is [FarmMath.WORK_ORDER_PROMPT_TOKENS] = 40.367
+ * tokens, but that only fits next to its 256-token turn budget — the
+ * inference lane may NOT lower `inferenceMaxTokens` (8.192), so
+ * 40.367 + 8.192 = 48.559 exceeds the 40.960 window and the gateway would
+ * reject the request outright. 32.768 + 8.192 = 40.960 exactly fills the
+ * window: the largest work order the qwen3-class gateway accepts, worth
+ * ≈0.024 FLOP at a 256-token completion (≈0.0378 at the full 8.192 budget)
+ * versus ≈0.0055 for the old 260-char prompt. Offers served by 16k/32k-context
+ * models (qwen3-32b-fp8, the qwen2.5 family) may reject the brief — the pool
+ * walk and the honest Skip/Error mapping handle that, exactly like any other
+ * failed buy.
+ */
+internal const val INFERENCE_WORK_ORDER_TARGET_TOKENS: Long = 32_768L
+
+/**
  * TaskId.INFERENCE_RUN — THE spend of the COMPUTE pipeline.
  *
  * Buys exactly one real inference session through flopmesh with real escrow:
@@ -104,8 +125,8 @@ internal object InferencePrompts {
  *     `Skipped(reason)` with NO spend.
  *  f. **Under the spend lock** — `POST /api/session` with the SS58 address,
  *     offer id, escrow as `maxFlop`, model, `maxTokens` (clamped 256..8192)
- *     and the prompt (unique mode: forged per session; fixed mode: the user's
- *     `inferenceFixedPrompt`).
+ *     and the prompt (unique mode: a voucher-optimal work-order brief forged per
+ *     session; fixed mode: the user's `inferenceFixedPrompt`).
  *  g. **Outcome mapping** — HTTP 200 → persist `SessionEntity(PENDING)` +
  *     `TransactionEntity(SESSION_ESCROW, OUTBOUND)` and post a COMPUTE_MINERS
  *     "Session started" notification; 404/501 → `Skipped` (the session
@@ -295,9 +316,17 @@ class InferenceRunTask
         }
 
         /**
-         * Unique mode forges per-session real work via PromptForge (corpus
-         * draw + hash-ledger verification + optional AI semantic gate — see
-         * [PromptForge.forgeUntilUnique]); fixed mode uses the user's text.
+         * Unique mode forges a voucher-optimal WORK-ORDER brief per session —
+         * the same multi-turn work order the farm lane calibrated (live-verified
+         * 40.367-token prompt → 1.875.781 G_n → ≈0.0375 FLOP voucher; a 260-char
+         * prompt earns only ≈0.0055 — G_n, not escrow, is the binding voucher
+         * limit). [PromptForge.forgeFarmPrompt] assembles the brief; each pass
+         * draws a FRESH session seed, and the SHA-256 hash ledger
+         * ([PromptUniquenessLedger.verifyAndRecord]) guarantees exact-text
+         * uniqueness (a Duplicate hit regenerates with a new seed — the seed
+         * entropy makes that a never-in-practice path). The structural
+         * signature `farm|<seed>` differs per seed, so the ledger sees a new
+         * structure every session. Fixed mode uses the user's text verbatim.
          */
         private suspend fun buildPrompt(
             mode: String,
@@ -306,10 +335,25 @@ class InferenceRunTask
             if (mode.equals(FIXED_MODE, ignoreCase = true) && fixedPrompt.isNotBlank()) {
                 fixedPrompt
             } else {
+                repeat(WORK_ORDER_FORGE_ATTEMPTS) {
+                    val candidate =
+                        promptForge.forgeFarmPrompt(
+                            targetTokens = INFERENCE_WORK_ORDER_TARGET_TOKENS,
+                            turnIndex = 1,
+                            sessionSeed = nextSessionSeed(),
+                        )
+                    when (promptLedger.verifyAndRecord(candidate)) {
+                        is UniquenessResult.Duplicate -> Unit // regenerate with a fresh seed
+                        else -> return candidate.text
+                    }
+                }
+                // Seed entropy makes this unreachable in practice; the last
+                // candidate is still hash-unique with overwhelming odds.
                 promptForge
-                    .forgeUntilUnique(
-                        ForgeRequest(targetChars = 260, purpose = ForgePurpose.SINGLE_SESSION),
-                        ledger = promptLedger,
+                    .forgeFarmPrompt(
+                        targetTokens = INFERENCE_WORK_ORDER_TARGET_TOKENS,
+                        turnIndex = 1,
+                        sessionSeed = nextSessionSeed(),
                     ).text
             }
 
@@ -317,6 +361,9 @@ class InferenceRunTask
             epochMs: Long,
             ctx: TaskContext,
         ): Long = ((ctx.now() - epochMs) / 60_000L).coerceAtLeast(0L)
+
+        /** Fresh per-session farm-brief seed (nanoTime ⊕ random — never repeats in practice). */
+        private fun nextSessionSeed(): Long = System.nanoTime() xor Random.nextLong()
 
         private fun short(address: String): String = if (address.length <= 13) address else "${address.take(6)}…${address.takeLast(6)}"
 
@@ -334,5 +381,8 @@ class InferenceRunTask
 
             /** How many top pool ranks one buy pass may try before giving up. */
             const val POOL_BUY_ATTEMPTS = 3
+
+            /** Ledger-verification attempts (fresh seed each) before accepting the last candidate. */
+            const val WORK_ORDER_FORGE_ATTEMPTS = 3
         }
     }

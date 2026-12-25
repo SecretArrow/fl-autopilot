@@ -64,6 +64,8 @@ data class DashboardUiState(
     val wallet: WalletAccount? = null,
     val network: NetworkHealth = NetworkHealth(),
     val stats: DashboardStats = DashboardStats(),
+    /** Wall clock of the last successful stats re-aggregation (0 = never); drives the "Updated Xs ago" caption. */
+    val lastStatsRefreshEpochMs: Long = 0L,
     val recentLog: List<DashboardLogRow> = emptyList(),
     val pendingRecovery: Int = 0,
     val refreshingBalance: Boolean = false,
@@ -98,8 +100,18 @@ class DashboardViewModel
         private val message = MutableStateFlow<String?>(null)
         private val error = MutableStateFlow<String?>(null)
 
-        /** Snapshot of the counters that are suspend-only (DAO aggregates). */
-        private val stats = MutableStateFlow(DashboardStats())
+        /** Whether the Dashboard is visible (screen resumed). While false the
+         *  auto-refresh loop idles — no DAO aggregates, no network. */
+        private val active = MutableStateFlow(true)
+
+        /** One aggregate pass: the counters + the wall clock they were taken at. */
+        private data class StatsSnapshot(
+            val stats: DashboardStats = DashboardStats(),
+            val refreshedAtEpochMs: Long = 0L,
+        )
+
+        /** Latest counters (suspend-only DAO aggregates) + their freshness stamp. */
+        private val stats = MutableStateFlow(StatsSnapshot())
 
         private val recentLog: StateFlow<List<DashboardLogRow>> =
             logDao.observeRecent(limit = 10).map { rows -> rows.map { it.toRow() } }.stateIn(
@@ -110,7 +122,7 @@ class DashboardViewModel
 
         private data class Pane(
             val log: List<DashboardLogRow>,
-            val stats: DashboardStats,
+            val stats: StatsSnapshot,
             val refreshingBalance: Boolean,
             val message: String?,
             val error: String?,
@@ -138,7 +150,7 @@ class DashboardViewModel
             }.stateIn(
                 viewModelScope,
                 SharingStarted.WhileSubscribed(5_000),
-                Pane(emptyList(), DashboardStats(), false, null, null),
+                Pane(emptyList(), StatsSnapshot(), false, null, null),
             )
 
         private data class Core(
@@ -185,7 +197,8 @@ class DashboardViewModel
                     pendingRecovery = core.pending.size,
                     masterEnabled = core.master,
                     recentLog = pane.log,
-                    stats = pane.stats,
+                    stats = pane.stats.stats,
+                    lastStatsRefreshEpochMs = pane.stats.refreshedAtEpochMs,
                     refreshingBalance = pane.refreshingBalance,
                     minerPool = minerPool,
                     message = pane.message,
@@ -205,15 +218,19 @@ class DashboardViewModel
             // While the Dashboard is visible, re-aggregate the suspend-only
             // counters every 10 s (matching the automation cadence) and
             // re-rank the live miner pool + recovery queue on a slower 30 s
-            // cadence. The loop lives on viewModelScope: leaving the tab
-            // disposes the entry and cancels it, so nothing spins in the
-            // background.
+            // cadence. LIFECYCLE-AWARE: the screen reports its visibility via
+            // [setActive]; while inactive the loop keeps ticking on a cheap
+            // 1 s poll but skips ALL work, so a backgrounded app runs no DB
+            // queries and no network calls until it returns to the foreground.
+            // Leaving the tab disposes the entry and cancels viewModelScope —
+            // and with it this loop.
             viewModelScope.launch {
                 var tick = 0L
                 while (true) {
-                    delay(10_000)
-                    stats.value = runCatching { statsAggregator.snapshot() }.getOrDefault(stats.value)
-                    if (tick % 3 == 0L) {
+                    delay(if (active.value) STATS_REFRESH_INTERVAL_MS else IDLE_POLL_INTERVAL_MS)
+                    if (!active.value) continue // idle: no aggregates, no network
+                    snapshotStatsNow()
+                    if (tick % 3L == 0L) {
                         runCatching { minerSelector.selectPoolNow() }
                         runCatching { recoveryCenter.refresh() }
                     }
@@ -226,11 +243,27 @@ class DashboardViewModel
          *  and re-ranks the miner pool from the LIVE flopmesh offer list. */
         fun refreshStats() {
             viewModelScope.launch {
-                stats.value = runCatching { statsAggregator.snapshot() }.getOrDefault(DashboardStats())
+                snapshotStatsNow()
             }
             viewModelScope.launch {
                 runCatching { minerSelector.selectPoolNow() }
             }
+        }
+
+        /** One stats pass: DAO aggregates + the freshness stamp (kept on a
+         *  failure — the caption must show the LAST successful aggregate). */
+        private suspend fun snapshotStatsNow(nowEpochMs: Long = System.currentTimeMillis()) {
+            stats.value = runCatching { StatsSnapshot(statsAggregator.snapshot(), nowEpochMs) }.getOrDefault(stats.value)
+        }
+
+        /**
+         * Visibility switch driven by the screen's lifecycle: true while the
+         * Dashboard is resumed, false when paused/stopped or the screen is
+         * left. The auto-refresh loop consults it every iteration and idles
+         * (skips all DB + network work) while false.
+         */
+        fun setActive(isActive: Boolean) {
+            active.value = isActive
         }
 
         /** Starts the autopilot foreground service. */
@@ -313,4 +346,12 @@ class DashboardViewModel
                 message = message,
                 atEpochMs = atEpochMs,
             )
+
+        private companion object {
+            /** Stats re-aggregation cadence while the Dashboard is visible. */
+            const val STATS_REFRESH_INTERVAL_MS = 10_000L
+
+            /** Cheap re-check interval while the screen is hidden — no work runs. */
+            const val IDLE_POLL_INTERVAL_MS = 1_000L
+        }
     }

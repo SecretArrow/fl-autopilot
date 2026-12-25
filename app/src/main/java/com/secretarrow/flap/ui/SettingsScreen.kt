@@ -81,6 +81,11 @@ fun SettingsScreen(
         return
     }
     var showAddKey by remember { mutableStateOf(false) }
+    // Keyed by showAddKey: the form starts fresh on every open, while the
+    // in-progress text survives the form item being recycled off-screen now
+    // that it lives inside the list.
+    var newKeyLabel by remember(showAddKey) { mutableStateOf("") }
+    var newKeySecret by remember(showAddKey) { mutableStateOf("") }
 
     LazyColumn(
         modifier =
@@ -323,6 +328,46 @@ fun SettingsScreen(
             }
         }
 
+        // Inline add-key form: rendered in the flow below the key list while
+        // the add flow is active (it previously overlaid the top of the screen).
+        if (showAddKey) {
+            item {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                            .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "Add OpenRouter key",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    OutlinedTextField(value = newKeyLabel, onValueChange = { newKeyLabel = it }, singleLine = true, label = { Text("Label") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = newKeySecret, onValueChange = { newKeySecret = it }, singleLine = true, label = { Text("Key (sk-or-…)") }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "The key is validated against OpenRouter, encrypted with the Android Keystore and " +
+                            "never stored in plaintext.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(
+                            onClick = {
+                                showAddKey = false
+                                onAddKey(newKeyLabel, newKeySecret)
+                            },
+                            enabled = newKeySecret.isNotBlank() && !state.busy,
+                        ) { Text("Add key") }
+                        TextButton(onClick = { showAddKey = false }) { Text("Cancel") }
+                    }
+                }
+            }
+        }
+
         // ---------------- About ----------------
         item { SectionHeader(title = "About") }
         item {
@@ -350,44 +395,6 @@ fun SettingsScreen(
             }
         }
         item { Spacer(Modifier.height(72.dp)) }
-    }
-
-    if (showAddKey) {
-        var label by remember { mutableStateOf("") }
-        var key by remember { mutableStateOf("") }
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "Add OpenRouter key",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            OutlinedTextField(value = label, onValueChange = { label = it }, singleLine = true, label = { Text("Label") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true, label = { Text("Key (sk-or-…)") }, modifier = Modifier.fillMaxWidth())
-            Text(
-                "The key is validated against OpenRouter, encrypted with the Android Keystore and " +
-                    "never stored in plaintext.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    onClick = {
-                        showAddKey = false
-                        onAddKey(label, key)
-                    },
-                    enabled = key.isNotBlank() && !state.busy,
-                ) { Text("Add key") }
-                TextButton(onClick = { showAddKey = false }) { Text("Cancel") }
-            }
-        }
     }
 }
 

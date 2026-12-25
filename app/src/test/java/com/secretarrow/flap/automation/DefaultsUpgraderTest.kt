@@ -2,6 +2,7 @@ package com.secretarrow.flap.automation
 
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
 import com.secretarrow.flap.core.data.model.AppSettings
 import com.secretarrow.flap.engine.FakeTaskConfigStore
 import com.secretarrow.flap.testing.FakeSettingsRepository
@@ -158,7 +159,7 @@ class DefaultsUpgraderTest {
             upgrader().migrateIfNeeded()
 
             val migrated = configStore.configs.first()[TaskId.INFERENCE_RUN]!!
-            assertEquals(192, migrated.maxDailyOperations)
+            assertEquals(288, migrated.maxDailyOperations)
             assertEquals(90.0, migrated.maxDailySpendFlop, 1e-9)
             assertEquals(90.0, settings.flow.value.dailySpendBudgetFlop, 1e-9)
             assertEquals(2.0, settings.flow.value.lowBalanceThresholdFlop, 1e-9)
@@ -206,5 +207,69 @@ class DefaultsUpgraderTest {
             configStore.setEnabled(TaskId.FAUCET_CLAIM, false)
             upgrader().migrateIfNeeded()
             assertFalse(configStore.configs.first()[TaskId.FAUCET_CLAIM]!!.enabled)
+        }
+
+    @Test
+    fun `v0_2_5 default configs are lifted onto the voucher-yield defaults`() =
+        runTest {
+            setUp()
+            // A v0.2.5 device: both earlier one-time flags are already set, so
+            // only the v0.2.6 pass runs.
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_2_keep_alive_migrated")] = true }
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_5_faucet_yield_migrated")] = true }
+            // The exact v0.2.5 recommended shapes: INFERENCE_RUN at the old
+            // 192-op cap, FARM_SESSION disabled by default.
+            configStore.overrides.value =
+                mapOf(
+                    TaskId.INFERENCE_RUN to AutomationDefaults.config(TaskId.INFERENCE_RUN).copy(maxDailyOperations = 192),
+                    TaskId.FARM_SESSION to AutomationDefaults.config(TaskId.FARM_SESSION).copy(enabled = false),
+                )
+
+            upgrader().migrateIfNeeded()
+
+            val inference = configStore.configs.first()[TaskId.INFERENCE_RUN]!!
+            assertEquals(288, inference.maxDailyOperations)
+            val farm = configStore.configs.first()[TaskId.FARM_SESSION]!!
+            assertTrue("the farm playbook lifts ON for default-shaped configs", farm.enabled)
+        }
+
+    @Test
+    fun `customized v0_2_5 configs survive the voucher-yield lift`() =
+        runTest {
+            setUp()
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_2_keep_alive_migrated")] = true }
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_5_faucet_yield_migrated")] = true }
+            // The user tuned their own interval (INFERENCE_RUN) and opted into
+            // the farm lane early with a custom cadence (FARM_SESSION) —
+            // neither matches a legacy shape, so the lift must not touch them.
+            val customInference = AutomationDefaults.config(TaskId.INFERENCE_RUN).copy(intervalSeconds = 300L, maxDailyOperations = 192)
+            val customFarm = AutomationDefaults.config(TaskId.FARM_SESSION).copy(enabled = true, intervalSeconds = 1800L)
+            configStore.overrides.value =
+                mapOf(
+                    TaskId.INFERENCE_RUN to customInference,
+                    TaskId.FARM_SESSION to customFarm,
+                )
+
+            upgrader().migrateIfNeeded()
+
+            assertEquals(customInference, configStore.configs.first()[TaskId.INFERENCE_RUN]!!)
+            assertEquals(customFarm, configStore.configs.first()[TaskId.FARM_SESSION]!!)
+        }
+
+    @Test
+    fun `the voucher-yield lift runs exactly once`() =
+        runTest {
+            setUp()
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_2_keep_alive_migrated")] = true }
+            dataStore.edit { it[booleanPreferencesKey("defaults_v0_2_5_faucet_yield_migrated")] = true }
+            configStore.overrides.value =
+                mapOf(TaskId.FARM_SESSION to AutomationDefaults.config(TaskId.FARM_SESSION).copy(enabled = false))
+            upgrader().migrateIfNeeded()
+            assertTrue(configStore.configs.first()[TaskId.FARM_SESSION]!!.enabled)
+            // The user turns the lane back OFF after the upgrade — the second
+            // pass must not fight them.
+            configStore.setEnabled(TaskId.FARM_SESSION, false)
+            upgrader().migrateIfNeeded()
+            assertFalse(configStore.configs.first()[TaskId.FARM_SESSION]!!.enabled)
         }
 }

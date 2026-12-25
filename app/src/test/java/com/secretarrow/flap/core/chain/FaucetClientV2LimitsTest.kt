@@ -57,6 +57,16 @@ class FaucetClientV2LimitsTest {
         {"network":"testnet","faucet":{"status":"open","funded":true,"balanceFlop":"74439013","agent":{"grantFlop":1,"cooldownSeconds":86400}}}
         """.trimIndent()
 
+    /** The LIVE 2026-12-25 busy read: signing held, queue not accepting, perClient VANISHED. */
+    private val busyLiveLimits =
+        """
+        {"network":"testnet","faucet":{"status":"open","funded":true,"balanceFlop":"104002252","minBalanceFlop":"5000","pendingGrants":935,
+          "agent":{"grantFlop":5,"claimPath":"/v1/testnet/agent-claims","refillFlop":10,"rolling24HourCapFlop":100,
+            "minimumRefillSpendFlop":"0.425","cooldownSeconds":86400,
+            "queue":{"waiting":261,"capacity":2800,"accepting":false}}},
+         "signingHeld":true}
+        """.trimIndent()
+
     @Test
     fun `parses the live limits fixture with the newer protocol fields`() {
         val client = clientWith(liveLimits)
@@ -151,6 +161,29 @@ class FaucetClientV2LimitsTest {
         assertEquals(0L, s.dailyCapLimitFlop)
         assertEquals(0L, s.dailyCapRemainingFlop)
         assertNull(s.dailyCapNextFreeAtEpochMs)
+    }
+
+    @Test
+    fun `the live Dec-25 busy shape parses and tolerates the vanished perClient block`() {
+        val client = clientWith(busyLiveLimits)
+
+        val s = client.status()
+
+        // The flags that gate every claim POST (live 2026-12-25: the faucet
+        // held signing and the queue refused new work — both predicted every
+        // pre-origin shed).
+        assertEquals(true, s.signingHeld)
+        assertEquals(false, s.queueAccepting)
+        assertEquals(261, s.queueWaiting)
+        assertEquals(2800, s.queueCapacity)
+        assertEquals(935, s.pendingGrants)
+        assertEquals(5L, s.grantFlop)
+        assertEquals(10L, s.refillFlop)
+        assertEquals(100L, s.rolling24hCapFlop)
+        assertEquals(0.425, s.minimumRefillSpendFlop, 0.0)
+        // The perClient block VANISHED between two live reads — the parse
+        // must degrade to null, never fail (parsePerClient → null).
+        assertNull("perClient vanished from this live read", s.perClient)
     }
 
     @Test

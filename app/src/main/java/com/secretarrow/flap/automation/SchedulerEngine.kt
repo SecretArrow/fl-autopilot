@@ -128,12 +128,13 @@ class SchedulerEngine
                     if (!startGatePassed((configs[id] ?: continue), configStore.states.first()[id], t)) continue
                     val daily = dailyCheck(configs[id] ?: continue, configStore.states.first()[id], t)
                     if (daily != null) {
-                        recordSkip(id, configs.getValue(id), daily, t)
+                        recordSkip(id, daily, t)
                         continue
                     }
                     executeTask(id, configs.getValue(id), address, manual = false, now = now)
                     executed += id
                 }
+                pruneLogsIfDue(t)
                 executed
             }
 
@@ -204,18 +205,40 @@ class SchedulerEngine
             return true
         }
 
-        /** Rolling 24 h daily window reset; null = allowed, non-null = skip reason. */
+        /**
+         * A daily-cap refusal: why the run was refused and when the daily
+         * window rolls over (ops reset to 0) so the task becomes due again.
+         */
+        internal data class DailyCapSkip(
+            val reason: String,
+            val retryAtEpochMs: Long,
+        )
+
+        /**
+         * Rolling 24 h daily window reset; null = allowed, non-null = the
+         * cap-skip decision (reason + when to re-check). The retry lands on
+         * the window's roll-over moment — computed from the SAME window
+         * logic [applyOutcome] uses, so the task wakes exactly when the
+         * counter resets instead of being re-refused.
+         */
         private fun dailyCheck(
             cfg: TaskConfig,
             state: TaskRuntime?,
             t: Long,
-        ): String? {
+        ): DailyCapSkip? {
             val st = state ?: return null
             val window = st.dayWindowStartEpochMs
             val (ops, _) =
                 if (window == null || t - window >= DAY_MS) 0 to 0.0 else st.dayOpsCount to st.daySpendFlop
-            if (ops >= cfg.maxDailyOperations) return "daily operation cap reached (${cfg.maxDailyOperations})"
-            return null
+            if (ops < cfg.maxDailyOperations) return null
+            // A window is always recorded once ops exist (applyOutcome writes
+            // both together); the fixed fallback only covers defensively
+            // weird states so a skip can never leave nextRun in the past.
+            val retryAt = window?.plus(DAY_MS)?.takeIf { it > t } ?: (t + DAILY_CAP_RETRY_MS)
+            return DailyCapSkip(
+                reason = "daily operation cap reached (${cfg.maxDailyOperations})",
+                retryAtEpochMs = retryAt,
+            )
         }
 
         private suspend fun executeTask(
@@ -353,20 +376,53 @@ class SchedulerEngine
 
         private suspend fun recordSkip(
             taskId: TaskId,
-            cfg: TaskConfig,
-            reason: String,
+            skip: DailyCapSkip,
             t: Long,
         ) {
             configStore.updateState(taskId) { st ->
                 st.copy(
-                    lastResult = "skipped: $reason",
+                    lastResult = "skipped: ${skip.reason}",
                     lastResultOk = null,
-                    nextRunAtEpochMs = st.nextRunAtEpochMs ?: (t + intervalMs(cfg)),
+                    // A REAL future retry (the window's roll-over moment)
+                    // instead of keeping a stale past nextRun: the task stays
+                    // due otherwise and re-fires this skip on EVERY ~5 s
+                    // service tick for up to 24 h. A concurrent future nextRun
+                    // (manual run finishing) is never pulled earlier.
+                    nextRunAtEpochMs = maxOf(skip.retryAtEpochMs, st.nextRunAtEpochMs ?: Long.MIN_VALUE),
                 )
             }
-            logDao.insert(
-                AutomationLogEntity(taskId = taskId.name, level = "INFO", message = "skipped: $reason", atEpochMs = t),
-            )
+            // Same consecutive-repeat suppression as executed outcomes: one
+            // row when the cap is hit, not one per tick until the window rolls.
+            // (Manual runs never reach this path — they go through executeTask
+            // with manual=true, which always logs.)
+            val message = "skipped: ${skip.reason}"
+            if (logRowChanged(taskId, message)) {
+                logDao.insert(
+                    AutomationLogEntity(taskId = taskId.name, level = "INFO", message = message, atEpochMs = t),
+                )
+            }
+        }
+
+        /** Last automation-log prune (epoch ms); null until the first tick arms the guard. */
+        @Volatile
+        private var lastLogPruneAt: Long? = null
+
+        /**
+         * PERIODIC LOG PRUNE — [AutomationLogDao.prune] had zero callers, so
+         * the automation_log table grew without bound. At most once per hour
+         * delete rows older than [LOG_RETENTION_MS]; the first tick only ARMS
+         * the guard (a process-restart storm must not turn every first tick
+         * into a DELETE), and every other tick costs one long comparison.
+         */
+        private suspend fun pruneLogsIfDue(t: Long) {
+            val last = lastLogPruneAt
+            if (last == null) {
+                lastLogPruneAt = t
+                return
+            }
+            if (t - last < LOG_PRUNE_INTERVAL_MS) return
+            lastLogPruneAt = t
+            logDao.prune(cutoff = t - LOG_RETENTION_MS)
         }
 
         private suspend fun maybeNotifyAutoPause(taskId: TaskId) {
@@ -396,5 +452,12 @@ class SchedulerEngine
             /** Self-retry probe cadence while auto-paused. */
             const val AUTO_PAUSE_PROBE_BASE_MS = 60_000L
             const val AUTO_PAUSE_PROBE_CAP_MS = 900_000L
+
+            /** Daily-cap skip fallback retry when no window is recorded. */
+            const val DAILY_CAP_RETRY_MS = 60_000L
+
+            /** Automation-log retention: prune hourly, drop rows older than 7 days. */
+            const val LOG_PRUNE_INTERVAL_MS = 3600 * 1000L
+            const val LOG_RETENTION_MS = 7 * DAY_MS
         }
     }
