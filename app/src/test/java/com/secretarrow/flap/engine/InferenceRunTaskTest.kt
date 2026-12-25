@@ -206,8 +206,8 @@ class InferenceRunTaskTest {
             // per-turn G_n ballpark (voucher ≈0.024 FLOP at a 256-token
             // completion vs ≈0.0055 for the old 260-char prompt).
             assertTrue(
-                "expected ≥ half the farm per-turn G_n, got ${FarmMath.gnForTokens(tokens + 256)}",
-                FarmMath.gnForTokens(tokens + 256) >= FarmMath.GN_PER_TURN / 2.0,
+                "expected ≥ half the farm per-turn G_n, got ${FarmMath.gnForTokens(tokens + 256L)}",
+                FarmMath.gnForTokens(tokens + 256L) >= FarmMath.GN_PER_TURN / 2.0,
             )
 
             // A second session gets a DISTINCT work order (fresh seed → new
