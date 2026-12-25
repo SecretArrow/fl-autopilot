@@ -51,6 +51,9 @@ import kotlinx.coroutines.delay
 /**
  * Wallet screen: onboarding (create/import) when no wallet exists, then the
  * wallet summary, reveal phrase, rename, backups and the danger zone.
+ *
+ * [onRefreshBalance] is the one-shot on-chain balance refresh (balance card
+ * button + 30 s cadence while visible).
  */
 @Composable
 fun WalletScreen(
@@ -63,7 +66,6 @@ fun WalletScreen(
     onDeleteWallet: () -> Unit,
     onCreateBackup: (String) -> Unit,
     onPruneBackups: () -> Unit,
-    /** One-shot on-chain balance refresh (balance card button + 30 s cadence). */
     onRefreshBalance: () -> Unit = {},
     onDismissFreshPhrase: () -> Unit,
     onConsumeMessage: () -> Unit,
