@@ -390,10 +390,11 @@ class FaucetRepositoryPreFlightTest {
         runTest {
             val accountId = withEligibleWallet()
             // Prime the cache with an OPEN snapshot, then the faucet turns busy.
-            // (The refresh itself consumes one /limits response — enqueue it.)
-            repository.refreshStatus()
+            // Enqueue FIRST — the mock server serves FIFO, and refreshStatus()
+            // suspends until its response exists (enqueue-after-call deadlocks).
             enqueueLimits(openLimits)
             enqueueLimits(busyLimits)
+            repository.refreshStatus()
 
             val record = repository.claim(accountId, autoTriggered = true)
 
