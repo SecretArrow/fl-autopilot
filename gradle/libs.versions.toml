@@ -17,7 +17,7 @@ workManager = "2.12.0"
 datastore = "1.3.0"
 serializationJson = "1.13.0"
 coroutines = "1.11.0"
-zxingCore = "3.5.4"
+zxingCore = "3.6.0"
 biometric = "1.4.0"
 # Pure-Kotlin core: OkHttp for all outbound HTTP, Room for structured local data.
 okhttp = "5.1.0"
